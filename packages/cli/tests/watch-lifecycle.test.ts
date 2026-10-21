@@ -1,31 +1,27 @@
-import {
-	mkdtempSync, rmSync,
-} from 'fs';
-import {
-	join, resolve, sep,
-} from 'path';
+import { join } from 'path';
 import {
 	expect, test,
 } from 'bun:test';
+import {
+	createWorkspace, removeWorkspace, startCli, writePackage,
+} from './fixtures.ts';
+import { integrationTestTimeoutMs } from './process.ts';
 
-test.each([
+test.concurrent.each([
 	'onBeforeProcessPackage',
 	'onProcessPackage',
 	'onBeforePackagesReady',
 ])(
 	'Recovers after a failed %s without reporting readiness', async (failingHook) => {
-		const root = mkdtempSync(join(import.meta.dirname, 'temp-watch-'));
-		if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep)) throw new Error('Unexpected fixture path');
-		await Bun.write(join(root, 'pkg/package.json'), JSON.stringify({
-			name: 'pkg',
-			version: '1.0.0',
-		}));
+		const root = createWorkspace();
+		await writePackage(root, 'pkg');
 		await Bun.write(join(root, 'ppal.config.ts'), `
 let fail = true;
 const hook = (name, props) => {
   if (!props.totalChanges.size) return;
   if (name === ${JSON.stringify(failingHook)} && fail) { fail = false; return 'exit 1'; }
-  console.log('HOOK:' + name);
+  const cycle = [...props.totalChanges.values()].flat().some(path => path.endsWith('/first.ts')) ? 'first' : 'second';
+  console.log('HOOK:' + cycle + ':' + name);
 };
 export default {
   adapter: 'package-json', packages: 'pkg',
@@ -38,51 +34,27 @@ export default {
     onAfterPackagesReady: props => hook('onAfterPackagesReady', props),
   } },
 };`);
-		const child = Bun.spawn([
-			process.execPath,
-			resolve(import.meta.dirname, '../src/index.ts'),
-			'watch',
-		], {
-			cwd: root,
-			stdout: 'pipe',
-			stderr: 'pipe',
-		});
-		let output = '';
-		const read = async (stream: ReadableStream<Uint8Array>) => {
-			const decoder = new TextDecoder();
-			for await (const chunk of stream) output += decoder.decode(chunk, { stream: true });
-		};
-		const readers = Promise.all([read(child.stdout), read(child.stderr)]);
-		const waitFor = async (pattern: RegExp) => {
-			const deadline = Date.now() + 10000;
-			while (!pattern.test(output)) {
-				if (Date.now() > deadline) throw new Error(`Watch output timed out:\n${output}`);
-				await Bun.sleep(10);
-			}
-		};
+		const cli = startCli(root, ['watch']);
 		try {
-			await waitFor(/INITIAL_READY/);
-			await Bun.write(join(root, 'pkg/source.ts'), 'first change');
-			await waitFor(/Processing (?:completed|failed|cancelled)[^.]*\./);
-			expect(output).toContain('Processing failed.');
-			if (failingHook === 'onBeforeProcessPackage') expect(output).not.toContain('HOOK:onProcessPackage');
-			if (failingHook !== 'onBeforePackagesReady') expect(output).not.toContain('HOOK:onAfterProcessPackage');
-			expect(output).not.toContain('HOOK:onPackagesReady');
-			expect(output).not.toContain('HOOK:onAfterPackagesReady');
+			await cli.waitFor(/INITIAL_READY/);
+			await Bun.write(join(root, 'pkg/first.ts'), 'first change');
+			await cli.waitFor(/Processing (?:completed|failed|cancelled)[^.]*\./);
+			expect(cli.output).toContain('Processing failed.');
 
-			await Bun.write(join(root, 'pkg/source.ts'), 'second change');
-			await waitFor(/HOOK:onAfterPackagesReady/);
-			expect(output).toContain('HOOK:onProcessPackage');
-			expect(output).toContain('HOOK:onAfterProcessPackage');
-			expect(output).toContain('HOOK:onPackagesReady');
+			await Bun.write(join(root, 'pkg/second.ts'), 'second change');
+			await cli.waitFor(/HOOK:second:onAfterPackagesReady\n/);
+			// Readiness is a barrier on stdout. Inspect the complete first-cycle
+			// transcript after recovery instead of sampling it immediately after stderr.
+			if (failingHook === 'onBeforeProcessPackage') expect(cli.output).not.toContain('HOOK:first:onProcessPackage');
+			if (failingHook !== 'onBeforePackagesReady') expect(cli.output).not.toContain('HOOK:first:onAfterProcessPackage');
+			expect(cli.output).not.toContain('HOOK:first:onPackagesReady');
+			expect(cli.output).not.toContain('HOOK:first:onAfterPackagesReady');
+			expect(cli.output).toContain('HOOK:second:onProcessPackage');
+			expect(cli.output).toContain('HOOK:second:onAfterProcessPackage');
+			expect(cli.output).toContain('HOOK:second:onPackagesReady');
 		} finally {
-			child.kill();
-			await child.exited;
-			await readers;
-			rmSync(root, {
-				recursive: true,
-				force: true,
-			});
+			await cli.stop();
+			await removeWorkspace(root);
 		}
-	}, 20000,
+	}, integrationTestTimeoutMs,
 );

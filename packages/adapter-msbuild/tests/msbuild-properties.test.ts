@@ -1,61 +1,56 @@
-/* eslint import-x/extensions: 0 */
-import {
-	rmSync, mkdirSync,
-} from 'fs';
+import { mkdirSync } from 'fs';
 import { join } from 'path';
 import type { PackageData } from '@package-pal/core';
+import { assertDefined } from '@package-pal/util';
 import {
-	assertDefined, normalisePath,
-} from '@package-pal/util';
-import {
-	describe, test, expect, afterAll, beforeEach,
+	describe, test, expect, afterEach, beforeEach,
 } from 'bun:test';
-import { MsbuildAdapter } from '../src/lib/msbuild-adapter';
+import {
+	createWorkspace, removeWorkspace,
+} from './fixtures.ts';
+import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
-describe('MSBuild Property Engine & Indirection Support', () => {
-	const tempDir = join(import.meta.dir, 'temp-test-properties');
+describe('Property-backed versions', () => {
+	let tempDir: string;
 
 	beforeEach(() => {
-		rmSync(tempDir, {
-			recursive: true,
-			force: true,
-		});
+		tempDir = createWorkspace();
 		mkdirSync(tempDir, { recursive: true });
 		mkdirSync(join(tempDir, 'src/MyLib'), { recursive: true });
 		mkdirSync(join(tempDir, 'src/MyConsumer'), { recursive: true });
 	});
 
-	afterAll(() => {
-		rmSync(tempDir, {
-			recursive: true,
-			force: true,
-		});
+	afterEach(() => {
+		removeWorkspace(tempDir);
 	});
 
 	test.each([
 		'<Version>1.0.0</Version>',
 		'<VersionPrefix>1.0.0</VersionPrefix>',
 		'',
-	])('Bumping a project preserves dependency version metadata (%s)', async (versionProperty) => {
-		const adapter = new MsbuildAdapter();
-		const projPath = join(tempDir, 'src/MyLib/MyLib.csproj');
-		const dependency = '<PackageReference Include="External.Lib"><Version>5.0.0</Version></PackageReference>';
-		await Bun.write(projPath, `<Project><ItemGroup>${dependency}</ItemGroup><PropertyGroup>${versionProperty}</PropertyGroup></Project>`);
-		const packages = await Array.fromAsync(adapter.scanPackages(
-			['src/MyLib/MyLib.csproj'], undefined, tempDir,
-		));
-		const pkg = assertDefined(packages[0]);
+	])('Bumping a project preserves dependency version metadata (%s)',
+		async (versionProperty) => {
+			const adapter = new MsbuildAdapter();
+			const projPath = join(tempDir, 'src/MyLib/MyLib.csproj');
+			const dependency
+				= '<PackageReference Include="External.Lib"><Version>5.0.0</Version></PackageReference>';
+			await Bun.write(projPath,
+				`<Project><ItemGroup>${dependency}</ItemGroup><PropertyGroup>${versionProperty}</PropertyGroup></Project>`);
+			const packages = await Array.fromAsync(adapter.scanPackages(
+				['src/MyLib/MyLib.csproj'], undefined, tempDir,
+			));
+			const pkg = assertDefined(packages[0]);
 
-		expect(pkg.version).toBe('1.0.0');
-		await adapter.bumpOwnVersion(pkg, '1.0.1');
+			expect(pkg.version).toBe('1.0.0');
+			await adapter.bumpOwnVersion(pkg, '1.0.1');
 
-		const updated = await Bun.file(projPath).text();
-		expect(updated).toContain(dependency);
-		const reread = await Array.fromAsync(new MsbuildAdapter().scanPackages(
-			['src/MyLib/MyLib.csproj'], undefined, tempDir,
-		));
-		expect(reread[0]?.version).toBe('1.0.1');
-	});
+			const updated = await Bun.file(projPath).text();
+			expect(updated).toContain(dependency);
+			const reread = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				['src/MyLib/MyLib.csproj'], undefined, tempDir,
+			));
+			expect(reread[0]?.version).toBe('1.0.1');
+		});
 
 	test('Successfully resolves versions backed by external and local MSBuild properties', async () => {
 		const adapter = new MsbuildAdapter();
@@ -100,20 +95,22 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 	});
 
 	test.each(['project', 'cpm'])(
-		'Bumps a dependency property declared in the same %s file', async (location) => {
+		'Bumps a dependency property declared in the same %s file',
+		async (location) => {
 			const adapter = new MsbuildAdapter();
 			const projPath = join(tempDir, 'src/MyConsumer/MyConsumer.csproj');
 			const cpmPath = join(tempDir, 'src/Directory.Packages.props');
 			const property = '<LibVersion>2.0.0</LibVersion>';
-			await Bun.write(projPath, `<Project><PropertyGroup><Version>1.0.0</Version>${location === 'project' ? property : ''}</PropertyGroup><ItemGroup><PackageReference Include="MyLib"${location === 'project' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`);
+			await Bun.write(projPath,
+				`<Project><PropertyGroup><Version>1.0.0</Version>${location === 'project' ? property : ''}</PropertyGroup><ItemGroup><PackageReference Include="MyLib"${location === 'project' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`);
 			if (location === 'cpm') {
-				await Bun.write(cpmPath, `<Project><PropertyGroup>${property}</PropertyGroup><ItemGroup><PackageVersion Include="MyLib" Version="$(LibVersion)"/></ItemGroup></Project>`);
+				await Bun.write(cpmPath,
+					`<Project><PropertyGroup>${property}</PropertyGroup><ItemGroup><PackageVersion Include="MyLib" Version="$(LibVersion)"/></ItemGroup></Project>`);
 			}
 			const packages = await Array.fromAsync(adapter.scanPackages(
 				['src/MyConsumer/MyConsumer.csproj'], undefined, tempDir,
 			));
 			const pkg = assertDefined(packages[0]);
-			pkg.path = normalisePath(pkg.path);
 
 			await adapter.bumpDependencyVersion(
 				pkg, 'MyLib', '3.0.0', true,
@@ -122,7 +119,8 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 
 			expect(await Bun.file(location === 'project' ? projPath : cpmPath).text()).toContain('<LibVersion>3.0.0</LibVersion>');
 			expect(await Bun.file(projPath).text()).toContain('<Version>1.0.1</Version>');
-		}, 1000,
+		},
+		1000,
 	);
 
 	test('Bumping a property-backed project updates the .props file and leaves the .csproj untouched', async () => {
@@ -214,7 +212,9 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 		// Scan consumer project and MyLib project
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/MyConsumer/MyConsumer.csproj'], undefined, tempDir,
+			['src/MyConsumer/MyConsumer.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}
@@ -324,7 +324,9 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 		// Run scanning
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/MyLib/MyNoVersionLib.csproj'], undefined, tempDir,
+			['src/MyLib/MyNoVersionLib.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}
@@ -385,7 +387,9 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/MyLib/MyPrecedenceLib.csproj'], undefined, tempDir,
+			['src/MyLib/MyPrecedenceLib.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}
@@ -400,7 +404,7 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 		}
 	});
 
-	test('Successfully isolates property maps scoped per project (no global map leak)', async () => {
+	test('Resolves properties independently for each project', async () => {
 		const adapter = new MsbuildAdapter();
 
 		const projAPath = join(tempDir, 'src/ProjA/ProjA.csproj');
@@ -451,7 +455,9 @@ describe('MSBuild Property Engine & Indirection Support', () => {
 
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/ProjA/ProjA.csproj', 'src/ProjB/ProjB.csproj'], undefined, tempDir,
+			['src/ProjA/ProjA.csproj', 'src/ProjB/ProjB.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}

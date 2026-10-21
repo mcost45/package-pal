@@ -1,18 +1,18 @@
-/* eslint import-x/extensions: 0 */
-import {
-	rmSync, mkdirSync,
-} from 'fs';
+import { mkdirSync } from 'fs';
 import { join } from 'path';
-import { assertDefined } from '@package-pal/util';
 import {
-	describe, test, expect, beforeAll, afterAll,
+	describe, test, expect, beforeEach, afterEach,
 } from 'bun:test';
+import {
+	createWorkspace, removeWorkspace,
+} from './fixtures.ts';
+import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
-describe('MsbuildAdapter Integration Functions (parseSln and readProjects)', () => {
-	const tempDir = join(import.meta.dir, 'temp-test-sln');
+describe('Solution package discovery', () => {
+	let tempDir: string;
 
-	beforeAll(async () => {
-		// Setup temp solution and projects
+	beforeEach(async () => {
+		tempDir = createWorkspace();
 		mkdirSync(tempDir, { recursive: true });
 		mkdirSync(join(tempDir, 'src/MyLib'), { recursive: true });
 		mkdirSync(join(tempDir, 'src/OtherLib'), { recursive: true });
@@ -58,57 +58,60 @@ EndGlobal
 		await Bun.write(join(tempDir, 'src/OtherLib/OtherLib.csproj'), otherLibContent);
 	});
 
-	afterAll(() => {
-		rmSync(tempDir, {
-			recursive: true,
-			force: true,
-		});
+	afterEach(() => {
+		removeWorkspace(tempDir);
 	});
 
-	test('parseSln extracts relative project paths correctly and resolves them', async () => {
-		const { parseSln } = await import('../src/lib/functions/parse-sln');
-		const slnPaths = [join(tempDir, 'MySolution.sln')];
-		const resolvedPaths = await parseSln(slnPaths);
+	test('Discovers projects through relative solution paths and resolves them', async () => {
+		const slnPaths = ['MySolution.sln'];
+		const resolvedPaths = (
+			await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				slnPaths, undefined, tempDir,
+			))
+		).map(pkg => pkg.path);
 
 		expect(resolvedPaths).toHaveLength(2);
 		const sortedPaths = resolvedPaths.map((p: string) => p.replace(/\\/g, '/')).sort();
-		expect(sortedPaths[0]).toContain('temp-test-sln/src/MyLib/MyLib.csproj');
-		expect(sortedPaths[1]).toContain('temp-test-sln/src/OtherLib/OtherLib.csproj');
+		expect(sortedPaths[0]).toBe(join(tempDir, 'src/MyLib/MyLib.csproj').replaceAll('\\', '/'));
+		expect(sortedPaths[1]).toBe(join(tempDir, 'src/OtherLib/OtherLib.csproj').replaceAll('\\', '/'));
 	});
 
-	test('parseSln extracts relative project paths correctly from .slnx files', async () => {
-		const { parseSln } = await import('../src/lib/functions/parse-sln');
-		const slnxPaths = [join(tempDir, 'MySolution.slnx')];
-		const resolvedPaths = await parseSln(slnxPaths);
+	test('Discovers projects through relative solution paths from .slnx files', async () => {
+		const slnxPaths = ['MySolution.slnx'];
+		const resolvedPaths = (
+			await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				slnxPaths, undefined, tempDir,
+			))
+		).map(pkg => pkg.path);
 
 		expect(resolvedPaths).toHaveLength(2);
 		const sortedPaths = resolvedPaths.map((p: string) => p.replace(/\\/g, '/')).sort();
-		expect(sortedPaths[0]).toContain('temp-test-sln/src/MyLib/MyLib.csproj');
-		expect(sortedPaths[1]).toContain('temp-test-sln/src/OtherLib/OtherLib.csproj');
+		expect(sortedPaths[0]).toBe(join(tempDir, 'src/MyLib/MyLib.csproj').replaceAll('\\', '/'));
+		expect(sortedPaths[1]).toBe(join(tempDir, 'src/OtherLib/OtherLib.csproj').replaceAll('\\', '/'));
 	});
 
-	test('readProjects reads files and resolves Names and versions correctly', async () => {
-		const { parseSln } = await import('../src/lib/functions/parse-sln');
-		const { readProjects } = await import('../src/lib/functions/read-projects');
-
-		const slnPaths = [join(tempDir, 'MySolution.sln')];
-		const resolvedPaths = await parseSln(slnPaths);
-
-		const pathToName = new Map<string, string>();
-		const fileEntries = await readProjects(resolvedPaths, pathToName);
-
-		expect(fileEntries).toHaveLength(2);
-		expect(pathToName.get(assertDefined(resolvedPaths.find((p: string) => p.includes('MyLib.csproj'))))).toBe('MyLibPackage');
-		expect(pathToName.get(assertDefined(resolvedPaths.find((p: string) => p.includes('OtherLib.csproj'))))).toBe('OtherLibAssembly');
+	test('Discovers package names and versions through a solution', async () => {
+		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+			['MySolution.sln'], undefined, tempDir,
+		));
+		expect(packages.map(pkg => ({
+			name: pkg.name,
+			version: pkg.version,
+		}))).toEqual([{
+			name: 'MyLibPackage',
+			version: '1.2.3',
+		}, {
+			name: 'OtherLibAssembly',
+			version: '1.0.0',
+		}]);
 	});
 
-	test('processAndYieldProjects resolves project reference names consistently even when referenced projects are discovered later', async () => {
-		const { processAndYieldProjects } = await import('../src/lib/functions/process-and-yield-projects');
-
+	test('Resolves names of referenced projects outside the selected scan', async () => {
 		const consumerPath = join(tempDir, 'src/MyLib/MyLib.csproj');
 		const dependencyPath = join(tempDir, 'src/OtherLib/OtherLib.csproj');
 
-		await Bun.write(consumerPath, `
+		await Bun.write(consumerPath,
+			`
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Consumer.Package</PackageId>
@@ -120,7 +123,8 @@ EndGlobal
 </Project>
 		`);
 
-		await Bun.write(dependencyPath, `
+		await Bun.write(dependencyPath,
+			`
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Referenced.Package</PackageId>
@@ -129,15 +133,9 @@ EndGlobal
 </Project>
 		`);
 
-		const pathToName = new Map<string, string>();
-		const yieldedPaths = new Set<string>();
-		const packages = [];
-
-		for await (const pkg of processAndYieldProjects(
-			[consumerPath], pathToName, yieldedPaths,
-		)) {
-			packages.push(pkg);
-		}
+		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+			['src/MyLib/MyLib.csproj'], undefined, tempDir,
+		));
 
 		expect(packages).toHaveLength(1);
 		expect(packages[0]?.name).toBe('Consumer.Package');
@@ -145,10 +143,11 @@ EndGlobal
 	});
 });
 
-describe('MsbuildAdapter parseSln Robustness', () => {
-	const robustTempDir = join(import.meta.dir, 'temp-test-robust-sln');
+describe('Solution format support', () => {
+	let robustTempDir: string;
 
-	beforeAll(async () => {
+	beforeEach(async () => {
+		robustTempDir = createWorkspace();
 		mkdirSync(robustTempDir, { recursive: true });
 		// Create mock project files of various types to test project type awareness and existence checks
 		const projectTypes = [
@@ -170,11 +169,8 @@ describe('MsbuildAdapter parseSln Robustness', () => {
 		}
 	});
 
-	afterAll(() => {
-		rmSync(robustTempDir, {
-			recursive: true,
-			force: true,
-		});
+	afterEach(() => {
+		removeWorkspace(robustTempDir);
 	});
 
 	test('parses robust .sln files with extreme line breaks, MSBuild variables, and strict extension checks', async () => {
@@ -203,8 +199,11 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NonExistentProj", "NonExist
 		const slnPath = join(robustTempDir, 'RobustSolution.sln');
 		await Bun.write(slnPath, slnContent);
 
-		const { parseSln } = await import('../src/lib/functions/parse-sln');
-		const resolvedPaths = await parseSln([slnPath]);
+		const resolvedPaths = (
+			await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				['RobustSolution.sln'], undefined, robustTempDir,
+			))
+		).map(pkg => pkg.path);
 
 		// Should resolve: fsproj (via $(SolutionDir)), vcxproj, sqlproj (with breaks)
 		// Should NOT resolve: CustomProj (.customproj is not a standard MSBuild extension)
@@ -245,8 +244,11 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NonExistentProj", "NonExist
 		const slnxPath = join(robustTempDir, 'RobustSolution.slnx');
 		await Bun.write(slnxPath, slnxContent);
 
-		const { parseSln } = await import('../src/lib/functions/parse-sln');
-		const resolvedPaths = await parseSln([slnxPath]);
+		const resolvedPaths = (
+			await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				['RobustSolution.slnx'], undefined, robustTempDir,
+			))
+		).map(pkg => pkg.path);
 
 		// Should resolve: csproj (deduplicated canonical path), vbproj (via Update attribute & $(SolutionDir)), shproj (via Include attribute)
 		// Should NOT resolve: NonExistent (does not exist)

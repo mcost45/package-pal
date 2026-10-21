@@ -27,6 +27,17 @@ test.each([
 		matcher.push(chunk);
 	}
 	expect(matcher.matched()).toBe(expected);
+});
+
+test('Resetting a matcher discards prior matches and buffered partial output', () => {
+	const matcher = getStringMatcher('READY');
+	matcher.push('READY');
 	matcher.reset();
 	expect(matcher.matched()).toBeUndefined();
+	matcher.push('REA');
+	matcher.reset();
+	matcher.push('DY');
+	expect(matcher.matched()).toBeUndefined();
+	matcher.push('READY');
+	expect(matcher.matched()).toBe('READY');
 });

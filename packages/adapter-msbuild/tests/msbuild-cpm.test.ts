@@ -1,320 +1,157 @@
-/* eslint import-x/extensions: 0 */
-import {
-	rmSync, mkdirSync,
-} from 'fs';
 import { join } from 'path';
 import { XML } from 'bun';
 import {
-	describe, test, expect, beforeAll, afterAll,
+	afterEach, beforeEach, expect, test,
 } from 'bun:test';
-import { analyzeCpmFile } from '../src/lib/functions/analyze-cpm-file';
-import { bumpMsbuildReferenceVersion } from '../src/lib/functions/bump-msbuild-reference-version';
-import { findCpmFile } from '../src/lib/functions/find-cpm-file';
+import {
+	createWorkspace, removeWorkspace, scanProject,
+} from './fixtures.ts';
+import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
-describe('Central Package Management (CPM) Support', () => {
-	const cpmTempDir = join(import.meta.dir, 'temp-test-cpm');
+let root: string;
+let adapter: MsbuildAdapter;
+beforeEach(() => {
+	root = createWorkspace();
+	adapter = new MsbuildAdapter();
+});
+afterEach(() => {
+	removeWorkspace(root);
+});
 
-	beforeAll(() => {
-		mkdirSync(cpmTempDir, { recursive: true });
-		mkdirSync(join(cpmTempDir, 'src/MyProject'), { recursive: true });
-	});
-
-	afterAll(() => {
-		rmSync(cpmTempDir, {
-			recursive: true,
-			force: true,
-		});
-	});
-
-	test('analyzeCpmFile correctly detects enabled status and ownership', () => {
-		const xmlEnabled = `
-<Project>
-  <ItemGroup>
-    <PackageVersion Include="MyPackage" Version="1.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-		expect(analyzeCpmFile(XML.parse(xmlEnabled, { compact: false }), 'MyPackage')).toEqual({
-			enabled: true,
-			hasPackage: true,
-		});
-		expect(analyzeCpmFile(XML.parse(xmlEnabled, { compact: false }), 'UnownedPackage')).toEqual({
-			enabled: true,
-			hasPackage: false,
-		});
-
-		const xmlDisabled = `
-<Project>
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageVersion Include="MyPackage" Version="1.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-		expect(analyzeCpmFile(XML.parse(xmlDisabled, { compact: false }), 'MyPackage')).toEqual({
-			enabled: false,
-			hasPackage: false,
-		});
-	});
-
-	test('findCpmFile successfully walks up and finds Directory.Packages.props', async () => {
-		const cpmPath = join(cpmTempDir, 'Directory.Packages.props');
-		const projPath = join(cpmTempDir, 'src/MyProject/MyProject.csproj');
-
-		await Bun.write(cpmPath, '<Project/>');
-		const resolvedCpm = findCpmFile(projPath);
-		expect(resolvedCpm).toBeDefined();
-		expect(resolvedCpm?.replace(/\\/g, '/')).toContain('temp-test-cpm/Directory.Packages.props');
-	});
-
-	test('bumpMsbuildReferenceVersion successfully bumps PackageVersion inside Directory.Packages.props', () => {
-		const propsXml = `
-<Project>
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageVersion Include="Newtonsoft.Json" Version="13.0.1"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		const bumped = bumpMsbuildReferenceVersion(
-			propsXml, 'Newtonsoft.Json', '13.0.3',
+test.each([
+	undefined,
+	true,
+	false,
+])('Updates the owning manifest when central version management is %s',
+	async (enabled) => {
+		const cpmPath = join(root, 'Directory.Packages.props');
+		const projectPath = join(root, 'src/Library/Library.csproj');
+		const property
+			= enabled === undefined
+				? ''
+				: '<PropertyGroup><ManagePackageVersionsCentrally>'
+					+ String(enabled)
+					+ '</ManagePackageVersionsCentrally></PropertyGroup>';
+		const central
+			= '<Project>'
+				+ property
+				+ '<ItemGroup><PackageVersion Include="Dep" Version="1.0.0"/></ItemGroup></Project>';
+		const project
+			= '<Project><ItemGroup><PackageReference Include="Dep" Version="1.0.0"/></ItemGroup></Project>';
+		await Bun.write(cpmPath, central);
+		await Bun.write(projectPath, project);
+		const pkg = await scanProject(
+			adapter, root, 'src/Library/Library.csproj',
 		);
-		expect(bumped).toBeDefined();
-		expect(bumped?.currentVersion).toBe('13.0.1');
-		expect(bumped?.updatedRaw).toContain('<PackageVersion Include="Newtonsoft.Json" Version="13.0.3"/>');
+		expect(await adapter.bumpDependencyVersion(
+			pkg, 'Dep', '2.0.0', true,
+		)).toBe(true);
+		// These files are consumed by MSBuild; their location and schema are independent output contracts.
+		if (enabled === false) {
+			expect(await Bun.file(cpmPath).text()).toBe(central);
+			expect(XML.parse(await Bun.file(projectPath).text())).toMatchObject({ Project: { ItemGroup: { PackageReference: {
+				'@Include': 'Dep',
+				'@Version': '2.0.0',
+			} } } });
+		} else {
+			expect(await Bun.file(projectPath).text()).toBe(project);
+			expect(XML.parse(await Bun.file(cpmPath).text())).toMatchObject({ Project: { ItemGroup: { PackageVersion: {
+				'@Include': 'Dep',
+				'@Version': '2.0.0',
+			} } } });
+		}
 	});
 
-	test('MsbuildAdapter bumpDependencyVersion redirects updates to Directory.Packages.props when CPM is active', async () => {
-		const { MsbuildAdapter } = await import('../src/lib/msbuild-adapter');
-		const adapter = new MsbuildAdapter();
+test('Updates a project reference that is absent from central management', async () => {
+	const central
+		= '<Project><ItemGroup><PackageVersion Include="Other" Version="1.0.0"/></ItemGroup></Project>';
+	await Bun.write(join(root, 'Directory.Packages.props'), central);
+	await Bun.write(join(root, 'Library.csproj'),
+		'<Project><ItemGroup><PackageReference Include="Dep" Version="5.0.0"/></ItemGroup></Project>');
+	const pkg = await scanProject(adapter, root);
+	expect(await adapter.bumpDependencyVersion(
+		pkg, 'Dep', '6.0.0', true,
+	)).toBe(true);
+	expect(await Bun.file(join(root, 'Directory.Packages.props')).text()).toBe(central);
+	expect(XML.parse(await Bun.file(pkg.path).text())).toMatchObject({ Project: { ItemGroup: { PackageReference: {
+		'@Include': 'Dep',
+		'@Version': '6.0.0',
+	} } } });
+});
 
-		const cpmPath = join(cpmTempDir, 'Directory.Packages.props');
-		const projPath = join(cpmTempDir, 'src/MyProject/MyProject.csproj');
-
-		const cpmContent = `
-<Project>
-  <ItemGroup>
-    <PackageVersion Include="SomeSharedDep" Version="1.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		const projContent = `
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="SomeSharedDep"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		await Bun.write(cpmPath, cpmContent);
-		await Bun.write(projPath, projContent);
-
-		const packageData = {
-			rawContent: projContent,
-			name: 'MyProject',
-			path: projPath,
-			dir: 'MyProject',
-			version: '1.0.0',
-			localDependencies: ['SomeSharedDep'],
-		};
-
-		const success = await adapter.bumpDependencyVersion(
-			packageData, 'SomeSharedDep', '2.0.0', true,
-		);
-		expect(success).toBe(true);
-
-		// Verify CPM file is updated
-		const updatedCpm = await Bun.file(cpmPath).text();
-		expect(updatedCpm).toContain('<PackageVersion Include="SomeSharedDep" Version="2.0.0"/>');
-
-		// Verify Project file is untouched (still has no version attribute/child)
-		const updatedProj = await Bun.file(projPath).text();
-		expect(updatedProj).toBe(projContent);
-	});
-
-	test('MsbuildAdapter bumpDependencyVersion falls back to proj file when dependency is not managed centrally', async () => {
-		const { MsbuildAdapter } = await import('../src/lib/msbuild-adapter');
-		const adapter = new MsbuildAdapter();
-
-		const cpmPath = join(cpmTempDir, 'Directory.Packages.props');
-		const projPath = join(cpmTempDir, 'src/MyProject/MyProject.csproj');
-
-		const cpmContent = `
-<Project>
-  <ItemGroup>
-    <PackageVersion Include="SomeSharedDep" Version="1.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		const projContent = `
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="NotCentrallyManaged" Version="5.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		await Bun.write(cpmPath, cpmContent);
-		await Bun.write(projPath, projContent);
-
-		const packageData = {
-			rawContent: projContent,
-			name: 'MyProject',
-			path: projPath,
-			dir: 'MyProject',
-			version: '1.0.0',
-			localDependencies: ['NotCentrallyManaged'],
-		};
-
-		const success = await adapter.bumpDependencyVersion(
-			packageData, 'NotCentrallyManaged', '5.1.0', true,
-		);
-		expect(success).toBe(true);
-
-		// Verify CPM file is untouched
-		const updatedCpm = await Bun.file(cpmPath).text();
-		expect(updatedCpm).toBe(cpmContent);
-
-		// Verify Project file is updated
-		const updatedProj = await Bun.file(projPath).text();
-		expect(updatedProj).toContain('<PackageReference Include="NotCentrallyManaged" Version="5.1.0"/>');
-	});
-
-	test('MsbuildAdapter bumpDependencyVersion respects explicitly disabled CPM and falls back to project file', async () => {
-		const { MsbuildAdapter } = await import('../src/lib/msbuild-adapter');
-		const adapter = new MsbuildAdapter();
-
-		const cpmPath = join(cpmTempDir, 'Directory.Packages.props');
-		const projPath = join(cpmTempDir, 'src/MyProject/MyProject.csproj');
-
-		const cpmContent = `
-<Project>
-  <PropertyGroup>
-    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageVersion Include="MyPackage" Version="1.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		const projContent = `
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="MyPackage" Version="1.0.0"/>
-  </ItemGroup>
-</Project>
-		`;
-
-		await Bun.write(cpmPath, cpmContent);
-		await Bun.write(projPath, projContent);
-
-		const packageData = {
-			rawContent: projContent,
-			name: 'MyProject',
-			path: projPath,
-			dir: 'MyProject',
-			version: '1.0.0',
-			localDependencies: ['MyPackage'],
-		};
-
-		const success = await adapter.bumpDependencyVersion(
-			packageData, 'MyPackage', '1.1.0', true,
-		);
-		expect(success).toBe(true);
-
-		// Verify CPM file is untouched
-		const updatedCpm = await Bun.file(cpmPath).text();
-		expect(updatedCpm).toBe(cpmContent);
-
-		// Verify Project file is updated
-		const updatedProj = await Bun.file(projPath).text();
-		expect(updatedProj).toContain('<PackageReference Include="MyPackage" Version="1.1.0"/>');
-	});
-
-	test('MsbuildAdapter runLocked cleans up lock map upon completion to prevent memory leaks', async () => {
-		const { MsbuildAdapter } = await import('../src/lib/msbuild-adapter');
-		const adapter = new MsbuildAdapter();
-
-		const projPath = join(cpmTempDir, 'src/MyProject/MyProject.csproj');
-		await Bun.write(projPath, '<Project/>');
-
-		const packageData = {
-			rawContent: '<Project/>',
-			name: 'MyProject',
-			path: projPath,
-			dir: 'MyProject',
-			version: '1.0.0',
-			localDependencies: [],
-		};
-
-		// Run bumpOwnVersion which uses runLocked
-		const adapterAccess = adapter as unknown as { fileMutexes: Map<string, Promise<void>> };
-		const mutexesMap = adapterAccess.fileMutexes;
-		const bumpPromise = adapter.bumpOwnVersion(packageData, '2.0.0');
-
-		// While running, lock is active
-		expect(mutexesMap.size).toBe(1);
-
-		await bumpPromise;
-
-		// Once completed, lock should be cleaned up from the map
-		expect(mutexesMap.size).toBe(0);
-	});
-
-	test('MsbuildAdapter runLocked serializes concurrent writes on the same file', async () => {
-		const { MsbuildAdapter } = await import('../src/lib/msbuild-adapter');
-		const adapter = new MsbuildAdapter();
-
-		const projPath = join(cpmTempDir, 'concurrency.csproj');
-		await Bun.write(projPath, '<Project/>');
-
-		const executionOrder: string[] = [];
-
-		const adapterAccess = adapter as unknown as { runLocked: <T>(filePath: string, action: () => Promise<T>) => Promise<T> };
-
-		const taskA = adapterAccess.runLocked(projPath, async () => {
-			await Bun.sleep(50); // Slower task
-			executionOrder.push('A');
-		});
-
-		const taskB = adapterAccess.runLocked(projPath, async () => {
-			await Bun.sleep(10); // Faster task
-			executionOrder.push('B');
-		});
-
-		await Promise.all([taskA, taskB]);
-
-		// Even though B has a shorter sleep time, the lock forces it to wait for A to finish,
-		// ensuring deterministic FIFO serialization order.
-		expect(executionOrder).toEqual(['A', 'B']);
-	});
-
-	test('Discovers versions for multiple centrally managed projects', async () => {
-		const { MsbuildAdapter } = await import('../src/lib/msbuild-adapter');
-		const root = join(cpmTempDir, 'central-versions');
-		await Bun.write(join(root, 'Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="First" Version="1.2.3"/><PackageVersion Include="Second" Version="4.5.6"/></ItemGroup></Project>');
-		await Bun.write(join(root, 'First.csproj'), '<Project/>');
-		await Bun.write(join(root, 'Second.csproj'), '<Project/>');
-		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
-			['*.csproj'], undefined, root,
-		));
-		expect(packages.map(pkg => ({
-			name: pkg.name,
-			version: pkg.version,
-		}))).toEqual([{
-			name: 'First',
-			version: '1.2.3',
+test('Preserves all concurrent version edits to a project', async () => {
+	await Bun.write(join(root, 'Library.csproj'),
+		'<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="First" Version="1.0.0"/><PackageReference Include="Second" Version="1.0.0"/></ItemGroup></Project>');
+	const pkg = await scanProject(adapter, root);
+	await Promise.all([
+		adapter.bumpOwnVersion(pkg, '2.0.0'),
+		adapter.bumpDependencyVersion(
+			pkg, 'First', '3.0.0', true,
+		),
+		adapter.bumpDependencyVersion(
+			pkg, 'Second', '4.0.0', true,
+		),
+	]);
+	expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('2.0.0');
+	expect(XML.parse(await Bun.file(pkg.path).text())).toMatchObject({ Project: {
+		PropertyGroup: { Version: '2.0.0' },
+		ItemGroup: { PackageReference: [{
+			'@Include': 'First',
+			'@Version': '3.0.0',
 		}, {
-			name: 'Second',
-			version: '4.5.6',
-		}]);
-	});
+			'@Include': 'Second',
+			'@Version': '4.0.0',
+		}] },
+	} });
+});
+
+test('Preserves concurrent edits to a central version file', async () => {
+	await Bun.write(join(root, 'Directory.Packages.props'),
+		'<Project><ItemGroup><PackageVersion Include="First" Version="1.0.0"/><PackageVersion Include="Second" Version="1.0.0"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'Library.csproj'),
+		'<Project><ItemGroup><PackageReference Include="First"/><PackageReference Include="Second"/></ItemGroup></Project>');
+	const pkg = await scanProject(adapter, root);
+	await Promise.all([adapter.bumpDependencyVersion(
+		pkg, 'First', '2.0.0', true,
+	), adapter.bumpDependencyVersion(
+		pkg, 'Second', '3.0.0', true,
+	)]);
+	expect(XML.parse(await Bun.file(join(root, 'Directory.Packages.props')).text())).toMatchObject({ Project: { ItemGroup: { PackageVersion: [{
+		'@Include': 'First',
+		'@Version': '2.0.0',
+	}, {
+		'@Include': 'Second',
+		'@Version': '3.0.0',
+	}] } } });
+});
+
+test('Allows a successful edit after a previous edit of the same project failed', async () => {
+	const path = join(root, 'Library.csproj');
+	await Bun.write(path, '<Project/>');
+	const pkg = await scanProject(adapter, root);
+	await Bun.write(path, '<NotAProject/>');
+	expect(adapter.bumpOwnVersion(pkg, '2.0.0')).rejects.toThrow(SyntaxError);
+	await Bun.write(path, '<Project/>');
+	await adapter.bumpOwnVersion(pkg, '2.0.0');
+	expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('2.0.0');
+});
+
+test('Discovers versions for multiple centrally managed projects', async () => {
+	await Bun.write(join(root, 'Directory.Packages.props'),
+		'<Project><ItemGroup><PackageVersion Include="First" Version="1.2.3"/><PackageVersion Include="Second" Version="4.5.6"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'First.csproj'), '<Project/>');
+	await Bun.write(join(root, 'Second.csproj'), '<Project/>');
+	const packages = await Array.fromAsync(adapter.scanPackages(
+		['*.csproj'], undefined, root,
+	));
+	expect(packages.map(pkg => ({
+		name: pkg.name,
+		version: pkg.version,
+	}))).toEqual([{
+		name: 'First',
+		version: '1.2.3',
+	}, {
+		name: 'Second',
+		version: '4.5.6',
+	}]);
 });

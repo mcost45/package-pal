@@ -1,4 +1,3 @@
-/* eslint import-x/extensions: 0 */
 import {
 	mkdtempSync, rmSync,
 } from 'fs';
@@ -9,7 +8,7 @@ import type { PackageData } from '@package-pal/core';
 import {
 	afterEach, beforeEach, describe, expect, test,
 } from 'bun:test';
-import { PackageJsonAdapter } from '../src/index';
+import { PackageJsonAdapter } from '@package-pal/adapter-package-json';
 
 describe('PackageJsonAdapter', () => {
 	let root: string;
@@ -21,7 +20,8 @@ describe('PackageJsonAdapter', () => {
 	});
 
 	afterEach(() => {
-		if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep)) throw new Error('Unsafe temporary path');
+		if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep))
+			throw new Error('Unsafe temporary path');
 		rmSync(root, {
 			recursive: true,
 			force: true,
@@ -56,7 +56,8 @@ describe('PackageJsonAdapter', () => {
 	});
 
 	test('writes the own version as JSON while retaining metadata and file style', async () => {
-		const raw = '{\r\n\t// Package metadata\r\n\t"name": "app",\r\n\t"description": "It\'s a package { }",\r\n\t"metadata": { "version": "9.9.9", "nested": [true, "brace }", { "quote": "\\"" }] },\r\n\t"version": "1.0.0",\r\n}\r\n';
+		const raw
+			= '{\r\n\t// Package metadata\r\n\t"name": "app",\r\n\t"description": "It\'s a package { }",\r\n\t"metadata": { "version": "9.9.9", "nested": [true, "brace }", { "quote": "\\"" }] },\r\n\t"version": "1.0.0",\r\n}\r\n';
 		const pkg = await createPackage(raw);
 		await adapter.bumpOwnVersion(pkg, '1.1.0');
 		const updated = await Bun.file(pkg.path).text();
@@ -77,7 +78,7 @@ describe('PackageJsonAdapter', () => {
 		expect(updated.endsWith('\r\n')).toBe(true);
 	});
 
-	test.each([
+	const versionCases = [
 		['workspace:^1.2.3', 'workspace:^2.5.0'],
 		['workspace:~1.2.3', 'workspace:~2.5.0'],
 		['workspace:*', 'workspace:^2.5.0'],
@@ -92,53 +93,79 @@ describe('PackageJsonAdapter', () => {
 		['workspace:>=1.2.3 <2.0.0', 'workspace:^2.5.0'],
 		['latest', '^2.5.0'],
 		['*', '^2.5.0'],
-	])('updates %s across dependency sections, then supports exact pinning', async (current, expected) => {
+	];
+
+	test.each(versionCases)('updates range %s across dependency sections to %s',
+		async (current, expected) => {
+			const pkg = await createPackage(JSON.stringify({
+				name: 'app',
+				dependencies: {
+					'@foo/bar': current,
+					'@foo/bar-utils': '^9.0.0',
+				},
+				devDependencies: { '@foo/bar': current },
+				peerDependencies: { '@foo/bar': current },
+				optionalDependencies: { '@foo/bar': current },
+				metadata: { dependencies: { '@foo/bar': 'backup' } },
+			}));
+			expect(await adapter.bumpDependencyVersion(
+				pkg, '@foo/bar', '2.5.0', false,
+			)).toBe(true);
+			expect(await Bun.file(pkg.path).json()).toEqual({
+				name: 'app',
+				dependencies: {
+					'@foo/bar': expected,
+					'@foo/bar-utils': '^9.0.0',
+				},
+				devDependencies: { '@foo/bar': expected },
+				peerDependencies: { '@foo/bar': expected },
+				optionalDependencies: { '@foo/bar': expected },
+				metadata: { dependencies: { '@foo/bar': 'backup' } },
+			});
+		});
+
+	test.each(versionCases)('pins %s exactly across dependency sections', async (current) => {
 		const pkg = await createPackage(JSON.stringify({
 			name: 'app',
-			dependencies: {
-				'@foo/bar': current,
-				'@foo/bar-utils': '^9.0.0',
-			},
-			devDependencies: { '@foo/bar': current },
-			peerDependencies: { '@foo/bar': current },
-			optionalDependencies: { '@foo/bar': current },
-			metadata: { dependencies: { '@foo/bar': 'backup' } },
+			dependencies: { dep: current },
+			devDependencies: { dep: current },
+			peerDependencies: { dep: current },
+			optionalDependencies: { dep: current },
 		}));
 		expect(await adapter.bumpDependencyVersion(
-			pkg, '@foo/bar', '2.5.0', false,
+			pkg, 'dep', '2.6.0', true,
 		)).toBe(true);
 		expect(await Bun.file(pkg.path).json()).toEqual({
 			name: 'app',
-			dependencies: {
-				'@foo/bar': expected,
-				'@foo/bar-utils': '^9.0.0',
-			},
-			devDependencies: { '@foo/bar': expected },
-			peerDependencies: { '@foo/bar': expected },
-			optionalDependencies: { '@foo/bar': expected },
-			metadata: { dependencies: { '@foo/bar': 'backup' } },
-		});
-		expect(await adapter.bumpDependencyVersion(
-			pkg, '@foo/bar', '2.6.0', true,
-		)).toBe(true);
-		expect(await Bun.file(pkg.path).json()).toMatchObject({
-			dependencies: { '@foo/bar': '2.6.0' },
-			devDependencies: { '@foo/bar': '2.6.0' },
-			peerDependencies: { '@foo/bar': '2.6.0' },
-			optionalDependencies: { '@foo/bar': '2.6.0' },
+			dependencies: { dep: '2.6.0' },
+			devDependencies: { dep: '2.6.0' },
+			peerDependencies: { dep: '2.6.0' },
+			optionalDependencies: { dep: '2.6.0' },
 		});
 	});
 
-	test('keeps satisfied or absent dependencies byte-for-byte unchanged', async () => {
-		const raw = '{\n// "dependencies": { "dep": "backup" }\n"name":"app", "dependencies":{"dep":"^1.0.0"},\n}';
-		const pkg = await createPackage(raw);
-		expect(await adapter.bumpDependencyVersion(
-			pkg, 'dep', '1.1.0', false,
-		)).toBe(false);
-		expect(await adapter.bumpDependencyVersion(
-			pkg, 'missing', '2.0.0', true,
-		)).toBe(false);
-		expect(await Bun.file(pkg.path).text()).toBe(raw);
+	test.each([[
+		'dep',
+		'1.1.0',
+		false,
+	], [
+		'missing',
+		'2.0.0',
+		true,
+	]] as const)('keeps an unchanged dependency request byte-for-byte intact: %s %s exact=%s',
+		async (
+			name, version, exact,
+		) => {
+			const raw = '{\n// Package metadata\n"name":"app", "dependencies":{"dep":"^1.0.0"},\n}';
+			const pkg = await createPackage(raw);
+			expect(await adapter.bumpDependencyVersion(
+				pkg, name, version, exact,
+			)).toBe(false);
+			expect(await Bun.file(pkg.path).text()).toBe(raw);
+		});
+
+	test('pins an already compatible dependency range when exact is requested', async () => {
+		const pkg = await createPackage('{"name":"app","dependencies":{"dep":"^1.0.0"}}');
 		expect(await adapter.bumpDependencyVersion(
 			pkg, 'dep', '1.1.0', true,
 		)).toBe(true);
@@ -146,6 +173,13 @@ describe('PackageJsonAdapter', () => {
 			name: 'app',
 			dependencies: { dep: '1.1.0' },
 		});
+	});
+
+	test('repeating an exact dependency update leaves the manifest unchanged', async () => {
+		const pkg = await createPackage('{"name":"app","dependencies":{"dep":"1.0.0"}}');
+		await adapter.bumpDependencyVersion(
+			pkg, 'dep', '1.1.0', true,
+		);
 		const updated = await Bun.file(pkg.path).text();
 		expect(await adapter.bumpDependencyVersion(
 			pkg, 'dep', '1.1.0', true,
@@ -167,7 +201,8 @@ describe('PackageJsonAdapter', () => {
 
 	test('preserves current manifest data across concurrent version edits', async () => {
 		const pkg = await createPackage('{"name":"app","version":"1.0.0","dependencies":{"dep-a":"^1.0.0","dep-b":"~1.0.0"}}');
-		await Bun.write(pkg.path, '{"name":"app","description":"Edited after scanning","version":"1.0.0","dependencies":{"dep-a":"^1.0.0","dep-b":"~1.0.0"}}');
+		await Bun.write(pkg.path,
+			'{"name":"app","description":"Edited after scanning","version":"1.0.0","dependencies":{"dep-a":"^1.0.0","dep-b":"~1.0.0"}}');
 		await Promise.all([
 			adapter.bumpOwnVersion(pkg, '1.1.0'),
 			adapter.bumpDependencyVersion(
@@ -195,10 +230,6 @@ describe('PackageJsonAdapter', () => {
 			},
 			rawContent: updated,
 		});
-		expect(await adapter.bumpDependencyVersion(
-			pkg, 'dep-a', '2.1.0', false,
-		)).toBe(false);
-		expect(await Bun.file(pkg.path).text()).toBe(updated);
 	});
 
 	test('skips malformed manifests while continuing to scan valid packages', async () => {
