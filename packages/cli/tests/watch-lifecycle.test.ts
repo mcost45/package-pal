@@ -3,17 +3,16 @@ import {
 	expect, test,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, startCli, writePackage,
+	bunCommand, startCli, withWorkspace, writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
-test(
-	'Treats an error reported alongside readiness as a failed watch cycle', async () => {
-		const root = createWorkspace();
+test.concurrent(
+	'Treats an error reported alongside readiness as a failed watch cycle', () => withWorkspace(async (root) => {
 		await writePackage(root, 'pkg');
 		const script = join(root, 'worker.ts');
 		await Bun.write(script, 'process.stdout.write("WORKER_READY WORKER_ERROR\\n");');
-		const command = (process.platform === 'win32' ? '& ' : '') + '"' + process.execPath + '" "' + script + '"';
+		const command = bunCommand(script);
 		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: 'pkg',
   watch: { debounceMs: 20, subprocess: {
@@ -33,10 +32,9 @@ test(
 			await cli.waitFor(/Processing failed\./);
 		} finally {
 			await cli.stop();
-			await removeWorkspace(root);
 		}
 		expect(cli.output).not.toContain('CHANGE_READY');
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -44,15 +42,14 @@ test.concurrent.each([
 	'onProcessPackage',
 	'onBeforePackagesReady',
 ])(
-	'Recovers after a failed %s without reporting readiness', async (failingHook) => {
-		const root = createWorkspace();
+	'Recovers after a failed %s without reporting readiness', failingHook => withWorkspace(async (root) => {
 		await writePackage(root, 'pkg');
 		await Bun.write(join(root, 'ppal.config.ts'), `
-let fail = true;
 const hook = (name, props) => {
   if (!props.totalChanges.size) return;
-  if (name === ${JSON.stringify(failingHook)} && fail) { fail = false; return 'exit 1'; }
-  const cycle = [...props.totalChanges.values()].flat().some(path => path.endsWith('/first.ts')) ? 'first' : 'second';
+  const cycle = [...props.totalChanges.values()].flat().some(path => path.endsWith('/second.ts')) ? 'second' : 'first';
+  // Repeated file notifications must keep failing until the recovery change.
+  if (name === ${JSON.stringify(failingHook)} && cycle === 'first') return 'exit 1';
   console.log('HOOK:' + cycle + ':' + name);
 };
 export default {
@@ -70,7 +67,7 @@ export default {
 		try {
 			await cli.waitFor(/INITIAL_READY/);
 			await Bun.write(join(root, 'pkg/first.ts'), 'first change');
-			await cli.waitFor(/Processing (?:completed|failed|cancelled)[^.]*\./);
+			await cli.waitFor(/Processing failed\./);
 			expect(cli.output).toContain('Processing failed.');
 
 			await Bun.write(join(root, 'pkg/second.ts'), 'second change');
@@ -86,7 +83,6 @@ export default {
 			expect(cli.output).toContain('HOOK:second:onPackagesReady');
 		} finally {
 			await cli.stop();
-			await removeWorkspace(root);
 		}
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );

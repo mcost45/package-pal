@@ -14,7 +14,7 @@ beforeAll(async () => {
 });
 afterAll(() => removeWorkspace(root));
 
-test(
+test.concurrent(
 	'Rejects malformed concurrency with an actionable CLI error', async () => {
 		const {
 			code, stderr, stdout,
@@ -30,7 +30,7 @@ test(
 	}, integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	7,
 	130,
 	137,

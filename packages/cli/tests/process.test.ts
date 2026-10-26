@@ -13,7 +13,7 @@ import {
 	integrationTestTimeoutMs, startProcess,
 } from './process.ts';
 
-test(
+test.concurrent(
 	'Keeps captured output plain when the parent forces terminal colors', async () => {
 		const child = startProcess([
 			process.execPath,
@@ -46,7 +46,7 @@ process.exitCode = result.code ?? 1;
 	}, integrationTestTimeoutMs,
 );
 
-test(
+test.concurrent(
 	'Stops descendants before removing their working directory', async () => {
 		const root = createWorkspace();
 		const lockedFile = join(root, 'locked.txt');
@@ -112,7 +112,7 @@ await descendant.exited;
 	}, integrationTestTimeoutMs,
 );
 
-test(
+test.concurrent(
 	'Captures both pipes and a final readiness marker from a short-lived process', async () => {
 		const child = startProcess([
 			process.execPath,
@@ -135,7 +135,7 @@ console.log('FINAL_READY');
 	}, integrationTestTimeoutMs,
 );
 
-test(
+test.concurrent(
 	'Reports a missing marker with the output of the process that exited', async () => {
 		const child = startProcess([
 			process.execPath,
@@ -153,7 +153,7 @@ test(
 	}, integrationTestTimeoutMs,
 );
 
-test(
+test.concurrent(
 	'Reports a deadline failure explicitly and allows the process to be cleaned up', async () => {
 	// Keep the fixture alive; no assertion depends on when this interval fires.
 		const child = startProcess([

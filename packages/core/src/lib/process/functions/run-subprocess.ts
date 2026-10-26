@@ -30,6 +30,9 @@ export const runSubprocess = async (opts: {
 		stdout: 'pipe',
 		stderr: 'pipe',
 		stdin: 'ignore',
+		// cmd parses the command itself; CRT escaping would turn its quotes into
+		// literal characters in executable paths and arguments.
+		windowsVerbatimArguments: process.platform === 'win32' && commands[0] === 'cmd',
 		env: {
 			...process.env,
 			...opts.env,

@@ -1,17 +1,15 @@
 import { join } from 'path';
 import { assertDefined } from '@package-pal/util';
 import {
-	afterEach, beforeEach, expect, test,
+	expect, test,
 } from 'bun:test';
 import packageJson from '../package.json';
 import {
-	createWorkspace, removeWorkspace, runCli, startCli, writePackage,
+	runCli, startCli, withWorkspace, writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
-let root: string;
-beforeEach(async () => {
-	root = createWorkspace();
+const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
 	await Bun.write(join(root, 'ppal.config.ts'), `
 console.log('CONFIG_OUTPUT');
 console.dir({ config: 'CONFIG_DETAILS' });
@@ -20,11 +18,11 @@ export default { adapter: 'package-json', packages: '*', logLevel: 'debug' };`);
 		root, 'app', '1.0.0', { lib: '*' },
 	);
 	await writePackage(root, 'lib');
+	await run(root);
 });
-afterEach(() => removeWorkspace(root));
 
-test(
-	'Lists a structured package graph without mixing logs into JSON', async () => {
+test.concurrent(
+	'Lists a structured package graph without mixing logs into JSON', () => withFixture(async (root) => {
 		const result = await runCli(root, ['list', '--json']);
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout)).toEqual({
@@ -50,10 +48,10 @@ test(
 		});
 		expect(result.stderr).toContain('CONFIG_OUTPUT');
 		expect(result.stderr).toContain('CONFIG_DETAILS');
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	{
 		args: ['check-circular', '--json'],
 		data: { cycles: [] },
@@ -89,9 +87,9 @@ test.each([
 		}] },
 	},
 ])(
-	'Returns structured results for $args', async ({
+	'Returns structured results for $args', ({
 		args, data,
-	}) => {
+	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args]);
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout)).toEqual({
@@ -109,10 +107,10 @@ test.each([
 			}[]; }; };
 			expect(data.packages.find(pkg => pkg.name === 'lib')?.version).toBe('1.0.1');
 		}
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	{
 		args: ['unknown'],
 		code: 2,
@@ -168,9 +166,9 @@ test.each([
 		message: 'Command failed',
 	},
 ])(
-	'Reports exit $code for $args', async ({
+	'Reports exit $code for $args', ({
 		args, code, message,
-	}) => {
+	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args, '--json']);
 		expect(result.code).toBe(code);
 		const parsed = JSON.parse(result.stdout) as {
@@ -181,11 +179,11 @@ test.each([
 		expect(parsed.schemaVersion).toBe(1);
 		expect(parsed.code).toBe(code);
 		expect(parsed.error).toContain(message);
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each(['--help', '--version'])(
-	'Formats %s as JSON without loading the workspace', async (flag) => {
+test.concurrent.each(['--help', '--version'])(
+	'Formats %s as JSON without loading the workspace', flag => withFixture(async (root) => {
 		const result = await runCli(root, ['--json', flag]);
 		expect(result.code).toBe(0);
 		const parsed = JSON.parse(result.stdout) as {
@@ -198,17 +196,17 @@ test.each(['--help', '--version'])(
 		if (flag === '--help') expect(parsed.data.text).toContain('Use PackagePal');
 		else expect(parsed.data.text).toBe(assertDefined(Object.values(packageJson.optionalDependencies)[0]));
 		expect(result.stderr).toBe('');
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	'FALSE',
 	'off',
 	'0',
 	'no',
 	'f',
 ])(
-	'Preserves text output for --json=%s before and after the command', async (value) => {
+	'Preserves text output for --json=%s before and after the command', value => withFixture(async (root) => {
 		for (const args of [['list', '--json=' + value], ['--json=' + value, 'list']]) {
 			const result = await runCli(root, args);
 			expect(result.code).toBe(0);
@@ -216,30 +214,30 @@ test.each([
 			expect(result.stdout).toContain('app@1.0.0');
 			expect(result.stdout).not.toContain('schemaVersion');
 		}
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each(['off', '0'])(
-	'Preserves text output for --json=%s with root integrations', async (value) => {
+test.concurrent.each(['off', '0'])(
+	'Preserves text output for --json=%s with root integrations', value => withFixture(async (root) => {
 		const result = await runCli(root, ['--json=' + value, '--version']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe(assertDefined(Object.values(packageJson.optionalDependencies)[0]));
 		expect(result.stderr).toBe('');
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each(['yes', '1'])(
-	'Produces structured output for --json=%s', async (value) => {
+test.concurrent.each(['yes', '1'])(
+	'Produces structured output for --json=%s', value => withFixture(async (root) => {
 		const result = await runCli(root, ['list', '--json=' + value]);
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({
 			code: 0,
 			data: { packages: [{ name: 'lib' }, { name: 'app' }] },
 		});
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	{
 		hook: '() => { process.exitCode = 7; }',
 		code: 7,
@@ -257,9 +255,9 @@ test.each([
 		code: 1,
 	},
 ])(
-	'Preserves hook exit $code in text and JSON output', async ({
+	'Preserves hook exit $code in text and JSON output', ({
 		hook, code,
-	}) => {
+	}) => withFixture(async (root) => {
 		for (const json of [false, true]) {
 			await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
@@ -274,16 +272,16 @@ test.each([
 			expect(result.code).toBe(code);
 			if (json) expect(JSON.parse(result.stdout) as unknown).toMatchObject({ code });
 		}
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	7,
 	130,
 	137,
 	143,
 ])(
-	'Preserves subprocess exit %s in JSON and process status', async (code) => {
+	'Preserves subprocess exit %s in JSON and process status', code => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'for-each',
 			'--json',
@@ -291,15 +289,15 @@ test.each([
 		]);
 		expect(result.code).toBe(code);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ code });
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	'central',
 	'property',
 	'central-source',
 ])(
-	'Reports dependency updates stored in an MSBuild %s file', async (location) => {
+	'Reports dependency updates stored in an MSBuild %s file', location => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'msbuild', packages: '**/*.csproj', logLevel: 'silent',
 };`);
@@ -343,11 +341,11 @@ test.each([
 		] } });
 		expect(await Bun.file(appPath).text()).toBe(appContent);
 		expect(await Bun.file(backingPath).text()).toContain(central ? 'Version="2.0.0"' : '<LibVersion>2.0.0</LibVersion>');
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test(
-	'Excludes unchanged dependents from bump results', async () => {
+test.concurrent(
+	'Excludes unchanged dependents from bump results', () => withFixture(async (root) => {
 		await writePackage(
 			root, 'app', '1.0.0', { lib: '^1.0.0' },
 		);
@@ -363,11 +361,11 @@ test(
 			previousVersion: '1.0.0',
 			version: '1.0.1',
 		}] } });
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test(
-	'Reports source and cascaded version changes', async () => {
+test.concurrent(
+	'Reports source and cascaded version changes', () => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'bump',
 			'--json',
@@ -386,11 +384,11 @@ test(
 			previousVersion: '1.0.0',
 			version: '1.1.0',
 		}] } });
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([false, true])(
-	'Reports cycles with --error=%s', async (error) => {
+test.concurrent.each([false, true])(
+	'Reports cycles with --error=%s', error => withFixture(async (root) => {
 		await writePackage(
 			root, 'lib', '1.0.0', { app: '*' },
 		);
@@ -408,11 +406,11 @@ test.each([false, true])(
 				'app',
 			]] },
 		});
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test(
-	'Streams watch output as JSON across file changes', async () => {
+test.concurrent(
+	'Streams watch output as JSON across file changes', () => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
   watch: { debounceMs: 20, hooks: {
@@ -442,11 +440,11 @@ test(
 			stream: 'stdout',
 			text: 'WATCH_CHANGED\n',
 		});
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test(
-	'Accepts --json before the command and preserves package filtering', async () => {
+test.concurrent(
+	'Accepts --json before the command and preserves package filtering', () => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'--json',
 			'ls',
@@ -464,5 +462,5 @@ test(
 				dependents: ['app'],
 			}],
 		} });
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );

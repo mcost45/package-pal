@@ -7,7 +7,7 @@
 		"prepare": "husky",
 		"lint": "eslint --fix && prettier --log-level warn --write \"**/*.{md,json,yml}\"",
 		"check": "bun --check",
-		"test": "bun test --parallel --max-concurrency=4 --only-failures",
+		"test": "bun test --parallel=8 --max-concurrency=4 --only-failures",
 		"build": "bun run scripts/build-package.ts",
 		"build:compile-cli": "bun scripts/compile-cli-target-packages.ts",
 		"build:all": "bun run build util && bun run build core && bun run build adapter-package-json && bun run build adapter-msbuild && bun run build cli && bun run build:compile-cli"

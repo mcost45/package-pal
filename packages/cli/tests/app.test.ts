@@ -15,7 +15,7 @@ const runCli = async (args: readonly string[]) => {
 	return stdout;
 };
 
-test.each([
+test.concurrent.each([
 	{ args: [] },
 	{ args: ['--help'] },
 	{ args: ['-h'] },
@@ -30,7 +30,7 @@ test.each([
 	}, integrationTestTimeoutMs,
 );
 
-test.each([
+test.concurrent.each([
 	'--help-all',
 	'--helpAll',
 	'-H',
@@ -43,7 +43,7 @@ test.each([
 	}, integrationTestTimeoutMs,
 );
 
-test.each(['--help', '--help-all'])(
+test.concurrent.each(['--help', '--help-all'])(
 	'Prints subcommand help with %s without executing it', async (flag) => {
 		const stdout = await runCli(['for-each', flag]);
 		expect(stdout).toContain('ppal for-each');
@@ -51,7 +51,7 @@ test.each(['--help', '--help-all'])(
 	}, integrationTestTimeoutMs,
 );
 
-test.each(['--version', '-v'])(
+test.concurrent.each(['--version', '-v'])(
 	'Prints the CLI binary version with %s', async (flag) => {
 		const stdout = await runCli([flag]);
 		expect(stdout.trim()).toBe(assertDefined(Object.values(packageJson.optionalDependencies)[0]));

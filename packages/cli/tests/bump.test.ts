@@ -1,15 +1,13 @@
 import { join } from 'path';
 import {
-	afterEach, beforeEach, expect, test,
+	expect, test,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, runCli, startCli, writePackage,
+	runCli, startCli, withWorkspace, writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
-let root: string;
-beforeEach(async () => {
-	root = createWorkspace();
+const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
 	await Bun.write(join(root, 'ppal.config.ts'),
 		'export default { adapter: "package-json", packages: "*", logLevel: "silent" };');
 	await writePackage(
@@ -17,19 +15,19 @@ beforeEach(async () => {
 	);
 	await writePackage(root, 'Lib');
 	await writePackage(root, 'Zed');
+	await run(root);
 });
-afterEach(() => removeWorkspace(root));
 
-test.each([{
+test.concurrent.each([{
 	cascade: 'minor',
 	code: 1,
 }, {
 	cascade: 'patch',
 	code: 0,
 }])(
-	'Only accepts compatible shared MSBuild versions with --cascade=$cascade', async ({
+	'Only accepts compatible shared MSBuild versions with --cascade=$cascade', ({
 		cascade, code,
-	}) => {
+	}) => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'),
 			'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
 		const propsPath = join(root, 'Directory.Build.props');
@@ -76,10 +74,10 @@ test.each([{
 			}] } });
 			expect(await Bun.file(appPath).text()).toContain('Version="[1.0.1]"');
 		}
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );
 
-test.each([{
+test.concurrent.each([{
 	searchable: false,
 	expected: [
 		'App',
@@ -95,9 +93,9 @@ test.each([{
 		'Zed',
 	],
 }])(
-	'Lists bump choices alphabetically when searchable=$searchable', async ({
+	'Lists bump choices alphabetically when searchable=$searchable', ({
 		searchable, expected,
-	}) => {
+	}) => withFixture(async (root) => {
 		if (searchable) await writePackage(root, 'Extra');
 		const cli = startCli(root, ['bump']);
 		try {
@@ -107,5 +105,5 @@ test.each([{
 		} finally {
 			await cli.stop();
 		}
-	}, integrationTestTimeoutMs,
+	}), integrationTestTimeoutMs,
 );

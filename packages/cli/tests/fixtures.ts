@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'fs';
 import { rm } from 'fs/promises';
 import {
-	join, resolve, sep,
+	delimiter, dirname, join, resolve, sep,
 } from 'path';
 import { setTimeout as delay } from 'timers/promises';
 import {
@@ -34,6 +34,34 @@ export const removeWorkspace = async (root: string) => {
 	}
 };
 
+// Each concurrent case owns its workspace and cleans it up even if setup fails.
+export const withWorkspace = async (run: (root: string) => Promise<void>) => {
+	const root = createWorkspace();
+	try {
+		await run(root);
+	} finally {
+		await removeWorkspace(root);
+	}
+};
+
+// Use cmd/sh for general CLI fixtures so installed shells and user profiles do
+// not affect startup cost or command syntax. shell.test.ts covers each shell.
+export const cliEnvironment: Record<string, string | undefined> = {
+	BASH_VERSION: undefined,
+	ZSH_VERSION: undefined,
+	FISH_VERSION: undefined,
+	MSYSTEM: undefined,
+	MINGW_PREFIX: undefined,
+	...(process.platform === 'win32'
+		? { PATH: [dirname(process.execPath), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(delimiter) }
+		: { SHELL: '/bin/sh' }),
+};
+
+export const bunCommand = (...args: string[]) => {
+	const command = [process.execPath, ...args].map(arg => '"' + arg + '"').join(' ');
+	return process.platform === 'win32' ? '"' + command + '"' : command;
+};
+
 export const writePackage = (
 	root: string,
 	name: string,
@@ -56,7 +84,10 @@ export const startCli = (
 	...args,
 ], {
 	cwd: root,
-	env,
+	env: {
+		...cliEnvironment,
+		...env,
+	},
 });
 
 export const runCli = async (
@@ -67,5 +98,8 @@ export const runCli = async (
 	...args,
 ], {
 	cwd: root,
-	...(env ? { env } : {}),
+	env: {
+		...cliEnvironment,
+		...env,
+	},
 });

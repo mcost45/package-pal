@@ -1,23 +1,21 @@
 import { mkdir } from 'fs/promises';
 import { join } from 'path';
 import {
-	afterAll, afterEach, beforeAll, beforeEach, describe, expect, test,
+	afterAll, beforeAll, describe, expect, test,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, runCli, startCli, writePackage,
+	createWorkspace, removeWorkspace, runCli, startCli, withWorkspace, writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
 describe('Watch configuration and package processing', () => {
-	let root: string;
-	beforeEach(async () => {
-		root = createWorkspace();
+	const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
 		await writePackage(root, 'pkg');
+		await run(root);
 	});
-	afterEach(() => removeWorkspace(root));
 
-	test(
-		'Rejects watch configuration without hooks with an actionable CLI error', async () => {
+	test.concurrent(
+		'Rejects watch configuration without hooks with an actionable CLI error', () => withFixture(async (root) => {
 			await Bun.write(join(root, 'ppal.config.ts'),
 				'export default '
 				+ JSON.stringify({
@@ -27,11 +25,11 @@ describe('Watch configuration and package processing', () => {
 			const result = await runCli(root, ['watch']);
 			expect(result.code).not.toBe(0);
 			expect(result.stderr).toContain('No watch hooks defined. The watch command has nothing to do; please configure at least one watch hook.');
-		}, integrationTestTimeoutMs,
+		}), integrationTestTimeoutMs,
 	);
 
-	test(
-		'Runs the configured initialization hook', async () => {
+	test.concurrent(
+		'Runs the configured initialization hook', () => withFixture(async (root) => {
 			await Bun.write(join(root, 'ppal.config.ts'),
 				`export default {
 	  adapter: 'package-json', packages: 'pkg',
@@ -49,11 +47,11 @@ describe('Watch configuration and package processing', () => {
 			} finally {
 				await cli.stop();
 			}
-		}, integrationTestTimeoutMs,
+		}), integrationTestTimeoutMs,
 	);
 
-	test.each([false, true])(
-		'Preserves workspace ordering in a filtered watch when partialProcessing=%s', async (partialProcessing) => {
+	test.concurrent.each([false, true])(
+		'Preserves workspace ordering in a filtered watch when partialProcessing=%s', partialProcessing => withFixture(async (root) => {
 			await writePackage(
 				root, 'Zed', '1.0.0', { Lib: '*' },
 			);
@@ -103,11 +101,11 @@ export default {
 			} finally {
 				await cli.stop();
 			}
-		}, integrationTestTimeoutMs,
+		}), integrationTestTimeoutMs,
 	);
 
-	test.each([1, undefined])(
-		'Waits for dependencies below a cycle before processing dependents with concurrency=%s', async (concurrency) => {
+	test.concurrent.each([1, undefined])(
+		'Waits for dependencies below a cycle before processing dependents with concurrency=%s', concurrency => withFixture(async (root) => {
 			await writePackage(
 				root, 'CycleA', '1.0.0', { CycleB: '*' },
 			);
@@ -143,12 +141,12 @@ export default {
 			} finally {
 				await cli.stop();
 			}
-		}, integrationTestTimeoutMs,
+		}), integrationTestTimeoutMs,
 	);
 
-	test.each([false, true])(
+	test.concurrent.each([false, true])(
 		'Processes every affected circular package when partialProcessing=%s',
-		async (partialProcessing) => {
+		partialProcessing => withFixture(async (root) => {
 			await writePackage(
 				root, 'A', '1.0.0', { B: '^1.0.0' },
 			);
@@ -176,7 +174,7 @@ export default {
 			} finally {
 				await cli.stop();
 			}
-		}, integrationTestTimeoutMs,
+		}), integrationTestTimeoutMs,
 	);
 });
 
