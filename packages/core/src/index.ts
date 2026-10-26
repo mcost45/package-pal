@@ -25,6 +25,7 @@ export type * from './lib/package/types/package-data.ts';
 export * from './lib/package/types/package-adapter.ts';
 export { scanPackagePaths } from './lib/package/functions/scan-package-paths.ts';
 export { dfsTraverseGraph } from './lib/graph/functions/dfs-traverse-graph.ts';
+export { SubprocessError } from './lib/process/types/subprocess-error.ts';
 
 export type * from './lib/watch/types/package-changes.ts';
 

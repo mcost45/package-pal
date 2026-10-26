@@ -14,10 +14,13 @@ export const runSubprocess = async (opts: {
 	signal?: AbortSignal;
 	logger?: Logger;
 	onStdChunk?: (chunk: string, type: StdType) => void;
-}) => {
+}): Promise<{
+	state: ExitState;
+	exitCode?: number;
+}> => {
 	if (opts.signal?.aborted) {
 		opts.logger?.debug(styleText('dim', `Skipped '${opts.debugName}' subprocess command; signal already cancelled.`));
-		return ExitState.Cancelled;
+		return { state: ExitState.Cancelled };
 	}
 
 	const {
@@ -81,25 +84,34 @@ export const runSubprocess = async (opts: {
 	opts.logger?.debug(styleText('dim', `Started '${opts.debugName}' subprocess command '${opts.shellCommand}' (${executedCommand}) with PID ${pid}.`));
 
 	const [
-		,,exitState,
+		,,result,
 	] = await Promise.all([
 		readStdout,
 		readStderr,
 		subprocess.exited.then((exitCode) => {
 			if (opts.signal?.aborted) {
 				opts.logger?.debug(styleText('dim', `Cancelled '${opts.debugName}' subprocess command; PID ${pid} exited.`));
-				return ExitState.Cancelled;
+				return {
+					state: ExitState.Cancelled,
+					exitCode,
+				};
 			}
 
 			if (exitCode !== 0) {
 				opts.logger?.error(styleText('red', `'${opts.debugName}' command '${opts.shellCommand}' (${executedCommand}) with PID ${pid} failed with exit code ${exitCode.toString()}.`));
-				return ExitState.Errored;
+				return {
+					state: ExitState.Errored,
+					exitCode,
+				};
 			}
 
 			opts.logger?.debug(styleText('dim', `Completed '${opts.debugName}' subprocess command; PID ${pid} exited.`));
-			return ExitState.Completed;
+			return {
+				state: ExitState.Completed,
+				exitCode,
+			};
 		}),
 	]);
 
-	return exitState;
+	return result;
 };

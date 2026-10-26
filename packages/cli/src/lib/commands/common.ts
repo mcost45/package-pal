@@ -1,13 +1,42 @@
 import type {
-	CommandContext, TypedCommandFlagParameters,
+	BaseArgs, CommandBuilderArguments, CommandContext, TypedCommandFlagParameters,
 } from '@stricli/core';
+import { buildCommand } from '@stricli/core';
+import type { CommandOutput } from '../output.ts';
 
-export interface CommonFlags { config?: string }
+export interface CommonFlags {
+	config?: string;
+	json?: boolean;
+}
 
-export const commonParameters: TypedCommandFlagParameters<Readonly<CommonFlags>, CommandContext> = { flags: { config: {
-	kind: 'parsed',
-	parse: String,
-	brief: 'Override config file path',
-	optional: true,
-	placeholder: 'path',
-} } };
+export interface CliContext extends CommandContext { output: CommandOutput }
+
+export const buildCliCommand = <const FLAGS extends Readonly<Partial<Record<keyof FLAGS, unknown>>>, const ARGS extends BaseArgs = []>(
+	options: Omit<CommandBuilderArguments<FLAGS, ARGS, CliContext>, 'loader' | 'func'> & { loader: () => Promise<{ default: (this: CliContext, flags: FLAGS, ...args: ARGS) => Promise<unknown> }> },
+) => buildCommand<FLAGS, ARGS, CliContext>({
+	...options,
+	loader: async () => {
+		const { default: command } = await options.loader();
+		return async function (flags, ...args) {
+			this.output.data = await command.call(
+				this, flags, ...args,
+			) ?? this.output.data;
+		};
+	},
+});
+
+export const commonParameters: TypedCommandFlagParameters<Readonly<CommonFlags>, CliContext> = { flags: {
+	json: {
+		kind: 'boolean',
+		brief: 'Print structured JSON output',
+		optional: true,
+		withNegated: false,
+	},
+	config: {
+		kind: 'parsed',
+		parse: String,
+		brief: 'Override config file path',
+		optional: true,
+		placeholder: 'path',
+	},
+} };

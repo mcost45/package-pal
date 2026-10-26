@@ -24,22 +24,23 @@ test(
 			'abc',
 			'echo SHOULD_NOT_RUN',
 		]);
-		expect(code).not.toBe(0);
+		expect(code).toBe(2);
 		expect(stderr).toContain('Concurrency must be a positive integer.');
 		expect(stdout).not.toContain('SHOULD_NOT_RUN');
 	}, integrationTestTimeoutMs,
 );
 
 test.each([
+	7,
 	130,
 	137,
 	143,
 ])(
-	'Reports command exit %s as a CLI failure', async (exitCode) => {
+	'Preserves command exit %s as the CLI exit code', async (exitCode) => {
 		const {
 			code, stderr,
 		} = await runCli(root, ['for-each', 'exit ' + exitCode.toString()]);
-		expect(code).not.toBe(0);
+		expect(code).toBe(exitCode);
 		expect(stderr).toContain('failed with exit code ' + exitCode.toString());
 	}, integrationTestTimeoutMs,
 );

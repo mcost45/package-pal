@@ -63,9 +63,9 @@ const onProcessPackage = async (
 		state.lastProcessedSubgraph = undefined;
 	};
 	const runHookCommand = async (options: Parameters<typeof runSubprocess>[0]) => {
-		const exitState = await runSubprocess(options);
-		if (exitState === ExitState.Errored) onProcessFailure();
-		return exitState === ExitState.Completed && !isCancelled();
+		const result = await runSubprocess(options);
+		if (result.state === ExitState.Errored) onProcessFailure();
+		return result.state === ExitState.Completed && !isCancelled();
 	};
 
 	if (action === ChangeAction.Ignore && packageChanges.size) {
@@ -177,8 +177,8 @@ const onProcessPackage = async (
 											logger,
 										});
 									})
-										.then((exitState) => {
-											if (exitState === ExitState.Errored) {
+										.then((result) => {
+											if (result?.state === ExitState.Errored) {
 												onProcessFailure();
 											}
 										})
@@ -186,8 +186,8 @@ const onProcessPackage = async (
 								}
 							}
 						},
-					}).then((exitState) => {
-						if (exitState === ExitState.Errored) {
+					}).then((result) => {
+						if (result.state === ExitState.Errored) {
 							onProcessFailure();
 						}
 					})

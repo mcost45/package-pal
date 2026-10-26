@@ -1,33 +1,15 @@
 import {
 	getPackageCircularDependencyPaths,
-	getPackageGraphs,
 	getPackageOrder,
-	readPackageData,
-	readPackagePalConfig,
 } from '@package-pal/core';
 import type { Flags } from '../check-circular.ts';
-import { getAdapter } from './get-adapter.ts';
+import type { CliContext } from '../common.ts';
+import { loadWorkspace } from './load-workspace.ts';
 
-export default async ({
-	config: overrideConfigPath, error,
-}: Flags) => {
+export default async function (this: CliContext, flags: Flags) {
 	const {
-		config, rootDir,
-	} = await readPackagePalConfig({ overrideConfigPath });
-
-	const adapter = await getAdapter(
-		config.adapter, rootDir, config.logger,
-	);
-
-	const packageData = await readPackageData({
-		config,
-		rootDir,
-		adapter,
-	});
-	const packageGraphs = getPackageGraphs({
-		config,
-		packageData,
-	});
+		config, packageGraphs,
+	} = await loadWorkspace(flags);
 	const packageOrder = getPackageOrder({
 		config,
 		packageGraphs,
@@ -37,15 +19,18 @@ export default async ({
 		packageGraphs,
 		packageOrder,
 	});
+	const data = { cycles: circularDependencyPaths };
+	this.output.data = data;
 
 	if (circularDependencyPaths.length) {
-		if (!error) {
+		if (!flags.error) {
 			config.logger.warn('Found circular dependencies.');
-			return;
+			return data;
 		}
 
 		throw new Error('Found circular dependencies.');
 	}
 
 	config.logger.info('No circular dependencies found.');
-};
+	return data;
+}

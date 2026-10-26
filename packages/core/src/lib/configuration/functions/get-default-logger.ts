@@ -16,9 +16,9 @@ export const getDefaultLogger = (logLevel: SchemaLogLevel): Logger => {
 	const level = assertDefined(levelOrder[logLevel]);
 
 	return {
-		debug: level <= levelOrder.debug ? console.debug : noOp,
-		info: level <= levelOrder.info ? console.info : noOp,
-		warn: level <= levelOrder.warn ? console.warn : noOp,
-		error: level <= levelOrder.error ? console.error : noOp,
+		debug: level <= levelOrder.debug ? (...data) => { console.debug(...data); } : noOp,
+		info: level <= levelOrder.info ? (...data) => { console.info(...data); } : noOp,
+		warn: level <= levelOrder.warn ? (...data) => { console.warn(...data); } : noOp,
+		error: level <= levelOrder.error ? (...data) => { console.error(...data); } : noOp,
 	};
 };

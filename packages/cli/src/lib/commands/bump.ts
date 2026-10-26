@@ -1,9 +1,8 @@
 import {
 	BumpVersionType, type BumpVersionType as BumpVersionTypeValue,
 } from '@package-pal/core';
-import { buildCommand } from '@stricli/core';
 import {
-	type CommonFlags, commonParameters,
+	type CommonFlags, buildCliCommand, commonParameters,
 } from './common.ts';
 
 export interface Flags extends CommonFlags {
@@ -20,7 +19,7 @@ const parseBumpVersionType = (value: string): BumpVersionTypeValue => {
 	throw new Error(`Invalid bump version type '${value}'. Expected one of: ${Object.values(BumpVersionType).join(', ')}.`);
 };
 
-export const bump = buildCommand({
+export const bump = buildCliCommand<Flags, [string?, BumpVersionTypeValue?]>({
 	loader: () => import('./functions/do-bump.ts'),
 	parameters: {
 		flags: {

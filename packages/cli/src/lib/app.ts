@@ -1,21 +1,24 @@
 import { assertDefined } from '@package-pal/util';
 import {
-	type CommandContext,
 	buildApplication,
 	type Application,
 	buildRouteMap,
 	run,
-	type StricliProcess,
 	version,
 	help,
+	looseBooleanParser,
 	type HelpIntegrationConfiguration,
 } from '@stricli/core';
 import packageJson from '../../package.json';
 import { bump } from './commands/bump.ts';
 import { checkCircular } from './commands/check-circular.ts';
+import type { CliContext } from './commands/common.ts';
 import { forEach } from './commands/for-each.ts';
 import { list } from './commands/list.ts';
 import { watch } from './commands/watch.ts';
+import {
+	CommandOutput, getErrorExitCode, getExitCode, InvalidArgumentError,
+} from './output.ts';
 
 const root = buildRouteMap({
 	routes: {
@@ -35,11 +38,12 @@ const helpFormatting: HelpIntegrationConfiguration['formatting'] = {
 	useAliasInUsageLine: false,
 	onlyRequiredInUsageLine: false,
 };
-const app: Application<CommandContext> = buildApplication(
+const app: Application<CliContext> = buildApplication(
 	root,
 	{
 		name: assertDefined(Object.keys(packageJson.bin)[0]),
 		scanner: { caseStyle: 'allow-kebab-for-camel' },
+		determineExitCode: getErrorExitCode,
 	},
 	{
 		help: help({
@@ -63,8 +67,56 @@ const app: Application<CommandContext> = buildApplication(
 	},
 );
 
-export const init = () => {
-	return run(
-		app, process.argv.slice(2), { process: process as StricliProcess },
-	);
+const parseJsonFlag = (flag: string) => {
+	if (flag === '--json') return true;
+	if (flag === '--json=') throw new InvalidArgumentError('Invalid value for --json. Expected true or false.');
+	return looseBooleanParser(flag.slice('--json='.length));
+};
+
+export const init = async () => {
+	const args = process.argv.slice(2);
+	const escape = args.indexOf('--');
+	const flags = escape < 0 ? args : args.slice(0, escape);
+	const jsonFlag = flags.findLast(arg => arg === '--json' || arg.startsWith('--json='));
+	let json = false;
+	if (jsonFlag) {
+		try {
+			json = parseJsonFlag(jsonFlag);
+		} catch {
+			json = true;
+		}
+	}
+	const output = new CommandOutput(json);
+	const restore = output.redirect();
+	try {
+		// Let Stricli validate command flags even when --json precedes the route.
+		const leading: string[] = [];
+		while (args[0] === '--json' || args[0]?.startsWith('--json=')) leading.push(assertDefined(args.shift()));
+		if (args[0] && !args[0].startsWith('-')) args.splice(
+			1, 0, ...leading,
+		);
+		else for (const flag of leading) {
+			try {
+				parseJsonFlag(flag);
+			} catch {
+				throw new InvalidArgumentError('Invalid value for --json. Expected true or false.');
+			}
+		}
+		await run(
+			app, args, {
+				process: output.process,
+				output,
+			},
+		);
+	} catch (error) {
+		output.process.stderr.write(error instanceof Error ? error.message : String(error));
+		output.process.exitCode = getErrorExitCode(error);
+	}
+	// Hooks may set a failure status without throwing.
+	const processCode = Number(process.exitCode ?? 0);
+	const code = getExitCode(processCode !== 0 ? processCode : Number(output.process.exitCode ?? 0));
+	process.exitCode = code;
+	output.finish(code);
+	// Watchers continue writing events until the process is stopped.
+	if (!output.streaming || code) restore();
 };

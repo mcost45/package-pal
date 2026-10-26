@@ -1,11 +1,10 @@
-import { buildCommand } from '@stricli/core';
 import {
-	type CommonFlags, commonParameters,
+	type CommonFlags, buildCliCommand, commonParameters,
 } from './common.ts';
 
 export interface Flags extends CommonFlags { error?: boolean }
 
-export const checkCircular = buildCommand({
+export const checkCircular = buildCliCommand<Flags>({
 	loader: () => import('./functions/do-check-circular.ts'),
 	parameters: { flags: {
 		...commonParameters.flags,

@@ -1,6 +1,5 @@
-import { buildCommand } from '@stricli/core';
 import {
-	type CommonFlags, commonParameters,
+	type CommonFlags, buildCliCommand, commonParameters,
 } from './common.ts';
 
 export interface Flags extends CommonFlags {
@@ -8,7 +7,7 @@ export interface Flags extends CommonFlags {
 	topological: boolean;
 }
 
-export const forEach = buildCommand({
+export const forEach = buildCliCommand<Flags, [string]>({
 	loader: () => import('./functions/do-for-each.ts'),
 	parameters: {
 		flags: {

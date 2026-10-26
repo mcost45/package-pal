@@ -83,7 +83,7 @@ test(
 	'Reports an unknown package with an actionable CLI failure', async () => {
 		await diamond();
 		const result = await runCli(root, ['list', 'NON_EXISTENT']);
-		expect(result.code).not.toBe(0);
+		expect(result.code).toBe(2);
 		expect(result.stderr).toContain('Package "NON_EXISTENT" not found in the workspace.');
 	}, integrationTestTimeoutMs,
 );

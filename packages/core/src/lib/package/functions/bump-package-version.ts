@@ -14,6 +14,7 @@ import { dfsTraverseGraph } from '../../graph/functions/dfs-traverse-graph.ts';
 import { generateTopologicalSortedGroups } from '../../graph/functions/generate-topological-sorted-groups.ts';
 import { runSubprocess } from '../../process/functions/run-subprocess.ts';
 import { ExitState } from '../../process/types/exit-state.ts';
+import { SubprocessError } from '../../process/types/subprocess-error.ts';
 import type { BumpPackageVersionOptions } from '../../types/bump-package-version-options.ts';
 import type { BumpVersionType } from '../../types/bump-version-type.ts';
 import type { PackageData } from '../types/package-data.ts';
@@ -31,13 +32,13 @@ const runBumpHookCommand = async (
 		return;
 	}
 
-	const exitState = await runSubprocess({
+	const result = await runSubprocess({
 		...options,
 		debugName,
 		shellCommand,
 	});
-	if (exitState === ExitState.Errored) {
-		throw new Error(`Bump hook '${debugName}' failed.`);
+	if (result.state === ExitState.Errored) {
+		throw new SubprocessError(`Bump hook '${debugName}' failed.`, result.exitCode);
 	}
 };
 

@@ -1,37 +1,25 @@
-import {
-	getPackageGraphs, readPackageData, readPackagePalConfig, watchPackages,
-} from '@package-pal/core';
+import { watchPackages } from '@package-pal/core';
 import { noOp } from '@package-pal/util';
+import type { CliContext } from '../common.ts';
 import type { Flags } from '../watch.ts';
-import { getAdapter } from './get-adapter.ts';
+import { loadWorkspace } from './load-workspace.ts';
 
-export default async ({ config: overrideConfigPath }: Flags) => {
+export default async function (this: CliContext, flags: Flags) {
 	const {
-		config, rootDir,
-	} = await readPackagePalConfig({ overrideConfigPath });
+		config, rootDir, packageData, packageGraphs,
+	} = await loadWorkspace(flags);
 
 	const hasWatchHooks = Object.values(config.watch.hooks).some(hook => hook !== noOp);
 	if (!hasWatchHooks) {
 		throw new Error('No watch hooks defined. The watch command has nothing to do; please configure at least one watch hook.');
 	}
 
-	const adapter = await getAdapter(
-		config.adapter, rootDir, config.logger,
-	);
-
-	const packageData = await readPackageData({
-		config,
-		rootDir,
-		adapter,
-	});
-	const packageGraphs = getPackageGraphs({
-		config,
-		packageData,
-	});
+	this.output.streaming = !!flags.json;
 	watchPackages({
 		config,
 		packageData,
 		packageGraphs,
 		rootDir,
 	});
-};
+	return { watching: packageData.map(pkg => pkg.name) };
+}
