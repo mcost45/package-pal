@@ -111,12 +111,21 @@ const rootOffset = (raw: string): number => {
 				offset = raw.indexOf('?>', offset) + 1;
 				continue;
 			}
-			if (char === '"' || char === '\'') quote = char;
-			else if (char === '[') subset++;
-			else if (char === ']') subset--;
-			else if (char === '>' && !subset) {
+			if (char === '>' && !subset) {
 				offset++;
 				break;
+			}
+			switch (char) {
+				case '"':
+				case '\'':
+					quote = char;
+					break;
+				case '[':
+					subset++;
+					break;
+				case ']':
+					subset--;
+					break;
 			}
 		}
 	}

@@ -97,12 +97,20 @@ export const parseMsbuild = (
 
 	const localDependencies: string[] = [];
 	for (const node of walkElements(root)) {
-		if (node.name.toLowerCase() === 'projectreference') {
-			const include = attribute(node, 'Include');
-			if (include) localDependencies.push(resolveProjectReferenceName(normalisePath(resolve(dirname(path), normalisePath(include))), pathToName));
-		} else if (node.name.toLowerCase() === 'packagereference') {
-			const include = attribute(node, 'Include') ?? attribute(node, 'Update');
-			if (include) localDependencies.push(include);
+		switch (node.name.toLowerCase()) {
+			case 'projectreference': {
+				const include = attribute(node, 'Include');
+				if (!include) continue;
+				const referencePath = normalisePath(resolve(dirname(path), normalisePath(include)));
+				localDependencies.push(resolveProjectReferenceName(referencePath, pathToName));
+				break;
+			}
+			case 'packagereference': {
+				const include = attribute(node, 'Include') ?? attribute(node, 'Update');
+				if (!include) continue;
+				localDependencies.push(include);
+				break;
+			}
 		}
 	}
 

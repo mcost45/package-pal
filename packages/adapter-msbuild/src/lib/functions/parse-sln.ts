@@ -126,15 +126,11 @@ export const parseSln = async (solutionPaths: string[],
 
 					// In solution files, the project header strings are:
 					// [0] Project Type GUID, [1] Project Name, [2] Project Path, [3] Project GUID
-					if (strings.length >= 3) {
-						const pathValue = strings[2];
-						if (pathValue !== undefined) {
-							const resolved = resolveSlnPath(slnDir, pathValue);
-							if (isProjectFile(resolved)) {
-								candidates.push(resolved);
-							}
-						}
-					}
+					const pathValue = strings[2];
+					if (pathValue === undefined) continue;
+					const resolved = resolveSlnPath(slnDir, pathValue);
+					if (!isProjectFile(resolved)) continue;
+					candidates.push(resolved);
 				}
 			}
 

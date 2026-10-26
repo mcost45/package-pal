@@ -79,22 +79,21 @@ export function generateGraphTree({
 		const childNames = Array.from(node?.pointsToPackages ?? []).sort(comparePackages);
 
 		// Recurse into children
-		if (childNames.length > 0) {
-			const nextSeenInPath = new Set(seenInPath);
-			nextSeenInPath.add(name);
+		if (!childNames.length) return;
+		const nextSeenInPath = new Set(seenInPath);
+		nextSeenInPath.add(name);
 
-			const nextPrefix = isRoot ? '' : prefix + (isLast ? '    ' : '│   ');
+		const nextPrefix = isRoot ? '' : prefix + (isLast ? '    ' : '│   ');
 
-			for (let i = 0; i < childNames.length; i++) {
-				const childName = childNames[i];
-				if (childName === undefined) {
-					continue;
-				}
-				const isChildLast = i === childNames.length - 1;
-				printNode(
-					childName, nextPrefix, isChildLast, nextSeenInPath, false,
-				);
+		for (let i = 0; i < childNames.length; i++) {
+			const childName = childNames[i];
+			if (childName === undefined) {
+				continue;
 			}
+			const isChildLast = i === childNames.length - 1;
+			printNode(
+				childName, nextPrefix, isChildLast, nextSeenInPath, false,
+			);
 		}
 	};
 
@@ -106,51 +105,51 @@ export function generateGraphTree({
 		printNode(
 			packageName, '', true, new Set(), true,
 		);
-	} else {
-		// Print entire graph
-		// Determine root nodes:
-		// - If dependents is false (dependencies direction), a root has 0 dependents (dependents in packageGraphs has 0 pointsToPackages).
-		// - If dependents is true (dependents direction), a root has 0 dependencies (dependencies in packageGraphs has 0 pointsToPackages).
-		const rootGraph = dependents ? packageGraphs.dependencies : packageGraphs.dependents;
-		const roots: string[] = [];
+		return lines.join('\n');
+	}
+	// Print entire graph
+	// Determine root nodes:
+	// - If dependents is false (dependencies direction), a root has 0 dependents (dependents in packageGraphs has 0 pointsToPackages).
+	// - If dependents is true (dependents direction), a root has 0 dependencies (dependencies in packageGraphs has 0 pointsToPackages).
+	const rootGraph = dependents ? packageGraphs.dependencies : packageGraphs.dependents;
+	const roots: string[] = [];
 
-		for (const [name, node] of rootGraph.entries()) {
-			if (node.pointsToPackages.size === 0) {
-				roots.push(name);
-			}
+	for (const [name, node] of rootGraph.entries()) {
+		if (node.pointsToPackages.size === 0) {
+			roots.push(name);
 		}
+	}
 
-		const sortedRoots = roots.sort(comparePackages);
+	const sortedRoots = roots.sort(comparePackages);
 
-		// Print trees for all detected roots
-		let first = true;
-		for (const root of sortedRoots) {
-			if (!first) {
-				lines.push(''); // spacing between separate trees
-			}
-			first = false;
-			printNode(
-				root, '', true, new Set(), true,
-			);
+	// Print trees for all detected roots
+	let first = true;
+	for (const root of sortedRoots) {
+		if (!first) {
+			lines.push(''); // spacing between separate trees
 		}
+		first = false;
+		printNode(
+			root, '', true, new Set(), true,
+		);
+	}
 
-		// Print any leftover unvisited nodes (e.g. cycles disconnected from roots)
-		const leftovers = Array.from(graph.keys()).filter(name => !globalVisited.has(name))
-			.sort(comparePackages);
+	// Print any leftover unvisited nodes (e.g. cycles disconnected from roots)
+	const leftovers = Array.from(graph.keys()).filter(name => !globalVisited.has(name))
+		.sort(comparePackages);
 
-		for (const leftover of leftovers) {
-			// A leftover might have already been visited by a previous leftover tree
-			if (globalVisited.has(leftover)) {
-				continue;
-			}
-			if (!first) {
-				lines.push('');
-			}
-			first = false;
-			printNode(
-				leftover, '', true, new Set(), true,
-			);
+	for (const leftover of leftovers) {
+		// A leftover might have already been visited by a previous leftover tree
+		if (globalVisited.has(leftover)) {
+			continue;
 		}
+		if (!first) {
+			lines.push('');
+		}
+		first = false;
+		printNode(
+			leftover, '', true, new Set(), true,
+		);
 	}
 
 	return lines.join('\n');

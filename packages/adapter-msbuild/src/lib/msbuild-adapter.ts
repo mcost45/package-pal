@@ -111,6 +111,22 @@ export class MsbuildAdapter extends PackageAdapter {
 
 		const localSolutionProjectsCache = new Map<string, string[]>();
 		const projectPropertyPromises = new Map<string, Promise<void>>();
+		const loadProjectProperties = (path: string) => {
+			const normalisedPath = normalisePath(path);
+			const cached = projectPropertyPromises.get(normalisedPath);
+			if (cached) return cached;
+
+			const propertyMap = new Map<string, {
+				value: string;
+				filePath: string;
+			}>();
+			this.projectPropertyMaps.set(normalisedPath, propertyMap);
+			const promise = findAndParsePropertyFilesUpward(
+				path, propertyMap, this.directoryPropertyFilesCache, this.propertyFileCache,
+			);
+			projectPropertyPromises.set(normalisedPath, promise);
+			return promise;
+		};
 
 		// Discover and parse all property files first (concurrently)
 		const propertyTasks = discoveredPaths.map(path => async () => {
@@ -120,43 +136,12 @@ export class MsbuildAdapter extends PackageAdapter {
 				const slnProjects = await parseSln([path], logger);
 				localSolutionProjectsCache.set(path, slnProjects);
 				for (const proj of slnProjects) {
-					const normProjPath = normalisePath(proj);
-					let projectPromise = projectPropertyPromises.get(normProjPath);
-					if (!projectPromise) {
-						const projectPropertyMap = new Map<string, {
-							value: string;
-							filePath: string;
-						}>();
-						this.projectPropertyMaps.set(normProjPath, projectPropertyMap);
-						projectPromise = findAndParsePropertyFilesUpward(
-							proj,
-							projectPropertyMap,
-							this.directoryPropertyFilesCache,
-							this.propertyFileCache,
-						);
-						projectPropertyPromises.set(normProjPath, projectPromise);
-					}
-					await projectPromise;
+					await loadProjectProperties(proj);
 				}
-			} else if (lowerPath.endsWith('proj')) {
-				const normProjPath = normalisePath(path);
-				let projectPromise = projectPropertyPromises.get(normProjPath);
-				if (!projectPromise) {
-					const projectPropertyMap = new Map<string, {
-						value: string;
-						filePath: string;
-					}>();
-					this.projectPropertyMaps.set(normProjPath, projectPropertyMap);
-					projectPromise = findAndParsePropertyFilesUpward(
-						path,
-						projectPropertyMap,
-						this.directoryPropertyFilesCache,
-						this.propertyFileCache,
-					);
-					projectPropertyPromises.set(normProjPath, projectPromise);
-				}
-				await projectPromise;
+				return;
 			}
+			if (!lowerPath.endsWith('proj')) return;
+			await loadProjectProperties(path);
 		});
 
 		await runAsync(propertyTasks, propertyDiscoveryConcurrency);
@@ -169,48 +154,30 @@ export class MsbuildAdapter extends PackageAdapter {
 				yield* processAndYieldProjects(
 					slnProjects, pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
 				);
-			} else if (lowerPath.endsWith('proj')) {
+				continue;
+			}
+			if (lowerPath.endsWith('proj')) {
 				yield* processAndYieldProjects(
 					[path], pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
 				);
-			} else {
-				// Backward compatibility for directory paths like packages/*
-				const glob = new Bun.Glob(this.manifestPattern);
-				const matchedPaths: string[] = [];
-				for await (const manifestPath of glob.scan({
-					cwd: path,
-					absolute: true,
-				})) {
-					matchedPaths.push(manifestPath);
-				}
-
-				if (matchedPaths.length > 0) {
-					const compatTasks = matchedPaths.map(mPath => async () => {
-						const normProjPath = normalisePath(mPath);
-						let projectPromise = projectPropertyPromises.get(normProjPath);
-						if (!projectPromise) {
-							const projectPropertyMap = new Map<string, {
-								value: string;
-								filePath: string;
-							}>();
-							this.projectPropertyMaps.set(normProjPath, projectPropertyMap);
-							projectPromise = findAndParsePropertyFilesUpward(
-								mPath,
-								projectPropertyMap,
-								this.directoryPropertyFilesCache,
-								this.propertyFileCache,
-							);
-							projectPropertyPromises.set(normProjPath, projectPromise);
-						}
-						await projectPromise;
-					});
-					await runAsync(compatTasks, propertyDiscoveryConcurrency);
-
-					yield* processAndYieldProjects(
-						matchedPaths, pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
-					);
-				}
+				continue;
 			}
+			// Backward compatibility for directory paths like packages/*
+			const glob = new Bun.Glob(this.manifestPattern);
+			const matchedPaths: string[] = [];
+			for await (const manifestPath of glob.scan({
+				cwd: path,
+				absolute: true,
+			})) {
+				matchedPaths.push(manifestPath);
+			}
+			if (!matchedPaths.length) continue;
+
+			const compatTasks = matchedPaths.map(path => () => loadProjectProperties(path));
+			await runAsync(compatTasks, propertyDiscoveryConcurrency);
+			yield* processAndYieldProjects(
+				matchedPaths, pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
+			);
 		}
 	}
 
@@ -234,57 +201,49 @@ export class MsbuildAdapter extends PackageAdapter {
 		const normalisedPath = normalisePath(packageData.path);
 		const property = this.packageVersionProperties.get(normalisedPath);
 
-		if (property) {
-			switch (property.type) {
-				case PackageVersionSourceType.Property:
-					return this.runLocked(property.filePath, async () => {
-						const file = Bun.file(property.filePath);
-						if (await file.exists()) {
-							const raw = decodeXml(await file.bytes());
-							const updatedRaw = updateMsbuildProperty(
-								raw, property.name, newVersion,
-							);
-							logger?.info(`Updating '${property.filePath}' MSBuild property '${property.name}': ${packageData.version ?? ''} → ${newVersion}.`);
-							await Bun.write(property.filePath, updatedRaw);
-
-							const projectPropertyMap = this.projectPropertyMaps.get(normalisedPath);
-							const mapped = projectPropertyMap?.get(property.name.toLowerCase());
-							if (mapped) {
-								mapped.value = newVersion;
-							}
-
-							packageData.version = newVersion;
-						}
-					});
-
-				case PackageVersionSourceType.CpmLiteral:
-					return this.runLocked(property.filePath, async () => {
-						const file = Bun.file(property.filePath);
-						if (await file.exists()) {
-							const raw = decodeXml(await file.bytes());
-							const result = bumpMsbuildReferenceVersion(
-								raw, property.name, newVersion, true, logger, 'Directory.Packages.props',
-							);
-							if (result) {
-								logger?.debug(styleText('dim', `Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
-								await Bun.write(property.filePath, result.updatedRaw);
-								this.trackDependencyVersionChange(
-									property.filePath, property.name, newVersion,
-								);
-							}
-							packageData.version = newVersion;
-						}
-					});
-			}
+		if (!property) {
+			return this.runLocked(packageData.path, async () => {
+				const raw = decodeXml(await Bun.file(packageData.path).bytes());
+				const updatedRaw = bumpMsbuildVersion(raw, newVersion);
+				logger?.info(`Updating '${packageData.name}' project version: ${packageData.version ?? ''} → ${newVersion}.`);
+				await Bun.write(packageData.path, updatedRaw);
+				packageData.rawContent = updatedRaw;
+				packageData.version = newVersion;
+			});
 		}
 
-		return this.runLocked(packageData.path, async () => {
-			const raw = decodeXml(await Bun.file(packageData.path).bytes());
-			const updatedRaw = bumpMsbuildVersion(raw, newVersion);
-			logger?.info(`Updating '${packageData.name}' project version: ${packageData.version ?? ''} → ${newVersion}.`);
-			await Bun.write(packageData.path, updatedRaw);
-			packageData.rawContent = updatedRaw;
-			packageData.version = newVersion;
+		return this.runLocked(property.filePath, async () => {
+			const file = Bun.file(property.filePath);
+			if (!await file.exists()) return;
+			const raw = decodeXml(await file.bytes());
+
+			switch (property.type) {
+				case PackageVersionSourceType.Property:
+					const updatedRaw = updateMsbuildProperty(
+						raw, property.name, newVersion,
+					);
+					logger?.info(`Updating '${property.filePath}' MSBuild property '${property.name}': ${packageData.version ?? ''} → ${newVersion}.`);
+					await Bun.write(property.filePath, updatedRaw);
+
+					const projectPropertyMap = this.projectPropertyMaps.get(normalisedPath);
+					const mapped = projectPropertyMap?.get(property.name.toLowerCase());
+					if (mapped) mapped.value = newVersion;
+					packageData.version = newVersion;
+					return;
+
+				case PackageVersionSourceType.CpmLiteral:
+					const result = bumpMsbuildReferenceVersion(
+						raw, property.name, newVersion, true, logger, 'Directory.Packages.props',
+					);
+					if (result) {
+						logger?.debug(styleText('dim', `Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
+						await Bun.write(property.filePath, result.updatedRaw);
+						this.trackDependencyVersionChange(
+							property.filePath, property.name, newVersion,
+						);
+					}
+					packageData.version = newVersion;
+			}
 		});
 	}
 

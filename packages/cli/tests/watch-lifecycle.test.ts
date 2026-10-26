@@ -7,6 +7,38 @@ import {
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
+test(
+	'Treats an error reported alongside readiness as a failed watch cycle', async () => {
+		const root = createWorkspace();
+		await writePackage(root, 'pkg');
+		const script = join(root, 'worker.ts');
+		await Bun.write(script, 'process.stdout.write("WORKER_READY WORKER_ERROR\\n");');
+		const command = (process.platform === 'win32' ? '& ' : '') + '"' + process.execPath + '" "' + script + '"';
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
+  adapter: 'package-json', packages: 'pkg',
+  watch: { debounceMs: 20, subprocess: {
+    matchLongRunningOutputAsReady: 'WORKER_READY',
+    matchLongRunningOutputAsErrored: 'WORKER_ERROR',
+  }, hooks: {
+    onProcessPackage: () => ${JSON.stringify(command)},
+    onProcessPackageError: () => { console.log('ERROR_HANDLED'); },
+    onPackagesReady: props => console.log(props.totalChanges.size ? 'CHANGE_READY' : 'INITIAL_READY'),
+  } },
+};`);
+		const cli = startCli(root, ['watch']);
+		try {
+			await cli.waitFor(/INITIAL_READY\n/);
+			await Bun.write(join(root, 'pkg/source.ts'), 'changed');
+			await cli.waitFor(/ERROR_HANDLED\n/);
+			await cli.waitFor(/Processing failed\./);
+		} finally {
+			await cli.stop();
+			await removeWorkspace(root);
+		}
+		expect(cli.output).not.toContain('CHANGE_READY');
+	}, integrationTestTimeoutMs,
+);
+
 test.concurrent.each([
 	'onBeforeProcessPackage',
 	'onProcessPackage',

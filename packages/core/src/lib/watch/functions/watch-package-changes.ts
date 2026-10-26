@@ -155,36 +155,34 @@ const onProcessPackage = async (
 								}
 							}
 
-							if (!errored) {
-								const matchedErrorText = erroredMatcher?.push(chunk).matched();
+							if (errored) return;
+							const matchedErrorText = erroredMatcher?.push(chunk).matched();
+							if (!matchedErrorText) return;
 
-								if (matchedErrorText) {
-									logger.error(styleText('red', `'${packageName}' subprocess matched error text '${matchedErrorText}'.`));
-									errored = true;
+							logger.error(styleText('red', `'${packageName}' subprocess matched error text '${matchedErrorText}'.`));
+							errored = true;
 
-									void Promise.resolve(watchConfig.hooks.onProcessPackageError(processPackageProps)).then((processPackageErrorCommand) => {
-										if (!processPackageErrorCommand) {
-											onProcessFailure();
-											return;
-										}
-
-										return runSubprocess({
-											debugName: `after process ${packageName}`,
-											shellCommand: processPackageErrorCommand,
-											cwd: processPackageCwd,
-											env: processPackageEnv,
-											signal: controller.signal,
-											logger,
-										});
-									})
-										.then((result) => {
-											if (result?.state === ExitState.Errored) {
-												onProcessFailure();
-											}
-										})
-										.catch(onProcessFailure);
+							void Promise.resolve(watchConfig.hooks.onProcessPackageError(processPackageProps)).then((processPackageErrorCommand) => {
+								if (!processPackageErrorCommand) {
+									onProcessFailure();
+									return;
 								}
-							}
+
+								return runSubprocess({
+									debugName: `after process ${packageName}`,
+									shellCommand: processPackageErrorCommand,
+									cwd: processPackageCwd,
+									env: processPackageEnv,
+									signal: controller.signal,
+									logger,
+								});
+							})
+								.then((result) => {
+									if (result?.state === ExitState.Errored) {
+										onProcessFailure();
+									}
+								})
+								.catch(onProcessFailure);
 						},
 					}).then((result) => {
 						if (result.state === ExitState.Errored) {
