@@ -1,7 +1,7 @@
 import { resolve } from 'path';
 import { styleText } from 'util';
 import type {
-	Logger, PackageData,
+	BumpPackage, Logger, PackageData,
 } from '@package-pal/core';
 import {
 	PackageAdapter, scanPackagePaths,
@@ -211,6 +211,20 @@ export class MsbuildAdapter extends PackageAdapter {
 					);
 				}
 			}
+		}
+	}
+
+	override validateBumpPlan(bumps: readonly BumpPackage[]): void {
+		const targets = new Map<string, BumpPackage>();
+		for (const bump of bumps) {
+			const property = this.packageVersionProperties.get(normalisePath(bump.path));
+			if (property?.type !== PackageVersionSourceType.Property) continue;
+			const key = JSON.stringify([normalisePath(resolve(property.filePath)), property.name.toLowerCase()]);
+			const previous = targets.get(key);
+			if (previous && previous.version !== bump.version) {
+				throw new Error(`Cannot bump '${previous.name}' to ${previous.version} and '${bump.name}' to ${bump.version}: both use MSBuild property '${property.name}' in '${property.filePath}'. Use the same target version or separate version properties.`);
+			}
+			targets.set(key, bump);
 		}
 	}
 

@@ -1,3 +1,4 @@
+import type { BumpPackage } from '../../configuration/types/bump-package-callback-props.ts';
 import type { Logger } from '../../configuration/types/logger.ts';
 import type { PackageData } from './package-data.ts';
 
@@ -31,6 +32,14 @@ export abstract class PackageAdapter {
 		logger: Logger,
 		cwd?: string,
 	): AsyncIterable<PackageData>;
+
+	/**
+	 * Validates planned own-version updates before any version or dependency edits.
+	 * Adapters with shared version storage can reject conflicting targets here.
+	 */
+	validateBumpPlan(_bumps: readonly BumpPackage[]): void {
+		// Independently stored package versions have no shared-target constraints.
+	}
 
 	/**
 	 * Bumps a package's own version in its manifest.

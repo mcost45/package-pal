@@ -249,6 +249,7 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 			}
 		}
 
+		adapter.validateBumpPlan(bumpGroups.flat());
 		const bumpedVersionsMap = new Map<string, string>();
 
 		for (const groupBumps of bumpGroups) {
@@ -303,6 +304,7 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 			isSourcePackage: true,
 		});
 		bumpGroups.push([sourceBump]);
+		adapter.validateBumpPlan([sourceBump]);
 
 		logger.debug(styleText('dim', `Bumping '${packageName}' (${type}): ${currentVersion} → ${bumpedVersion}`));
 		await adapter.bumpOwnVersion(
