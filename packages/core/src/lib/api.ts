@@ -74,8 +74,9 @@ export const getPackageCircularDependencyPaths = (options: GetPackageCircularDep
  * Bumps the source package version and updates any dependents if the new version
  * is no longer semver-compatible, preserving original version prefixes (e.g., `^`, `~`).
  * Does not publish.
+ * Returns the packages whose own versions or dependency references changed.
  */
-export const bumpPackageVersion = (options: BumpPackageVersionOptions): Promise<void> => {
+export const bumpPackageVersion = (options: BumpPackageVersionOptions): Promise<PackageData[]> => {
 	checkBun();
 	return doBumpPackageVersion(options);
 };

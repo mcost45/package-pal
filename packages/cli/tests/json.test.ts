@@ -294,6 +294,101 @@ test.each([
 	}, integrationTestTimeoutMs,
 );
 
+test.each([
+	'central',
+	'property',
+	'central-source',
+])(
+	'Reports dependency updates stored in an MSBuild %s file', async (location) => {
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
+  adapter: 'msbuild', packages: '**/*.csproj', logLevel: 'silent',
+};`);
+		const central = location !== 'property';
+		const backingPath = join(root, central ? 'Directory.Packages.props' : 'Versions.props');
+		await Bun.write(backingPath, central
+			? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
+			: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
+		await Bun.write(join(root, 'lib/Lib.csproj'), location === 'central-source' ? '<Project/>' : '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
+		const appPath = join(root, 'app/App.csproj');
+		const appContent = `<Project><PropertyGroup><Version>2.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${location === 'property' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`;
+		await Bun.write(appPath, appContent);
+		await Bun.write(join(root, 'second/Second.csproj'), appContent);
+		const result = await runCli(root, [
+			'bump',
+			'--json',
+			'Lib',
+			'major',
+			'--exact',
+		]);
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [
+			{
+				name: 'App',
+				path: 'app/App.csproj',
+				previousVersion: '2.0.0',
+				version: '2.0.0',
+			},
+			{
+				name: 'Lib',
+				path: 'lib/Lib.csproj',
+				previousVersion: '1.0.0',
+				version: '2.0.0',
+			},
+			{
+				name: 'Second',
+				path: 'second/Second.csproj',
+				previousVersion: '2.0.0',
+				version: '2.0.0',
+			},
+		] } });
+		expect(await Bun.file(appPath).text()).toBe(appContent);
+		expect(await Bun.file(backingPath).text()).toContain(central ? 'Version="2.0.0"' : '<LibVersion>2.0.0</LibVersion>');
+	}, integrationTestTimeoutMs,
+);
+
+test(
+	'Excludes unchanged dependents from bump results', async () => {
+		await writePackage(
+			root, 'app', '1.0.0', { lib: '^1.0.0' },
+		);
+		const result = await runCli(root, [
+			'bump',
+			'--json',
+			'lib',
+			'patch',
+		]);
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
+			name: 'lib',
+			previousVersion: '1.0.0',
+			version: '1.0.1',
+		}] } });
+	}, integrationTestTimeoutMs,
+);
+
+test(
+	'Reports source and cascaded version changes', async () => {
+		const result = await runCli(root, [
+			'bump',
+			'--json',
+			'lib',
+			'patch',
+			'--cascade',
+			'minor',
+		]);
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
+			name: 'app',
+			previousVersion: '1.0.0',
+			version: '1.1.0',
+		}, {
+			name: 'lib',
+			previousVersion: '1.0.0',
+			version: '1.0.1',
+		}] } });
+	}, integrationTestTimeoutMs,
+);
+
 test.each([false, true])(
 	'Reports cycles with --error=%s', async (error) => {
 		await writePackage(

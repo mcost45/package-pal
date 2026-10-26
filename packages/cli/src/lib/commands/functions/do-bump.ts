@@ -24,10 +24,7 @@ export default async (
 		throw new InvalidArgumentError(`Package '${packageName}' not found.`);
 	}
 	const previous = flags.json
-		? new Map(packageData.map(pkg => [pkg.name, {
-				version: pkg.version,
-				rawContent: pkg.rawContent,
-			}]))
+		? new Map(packageData.map(pkg => [pkg.name, pkg.version]))
 		: undefined;
 
 	const isInteractive = !packageName || !type;
@@ -40,7 +37,7 @@ export default async (
 		resolvedCascade = await selectCascadeBumpVersionType();
 	}
 
-	await bumpPackageVersion({
+	const changedPackages = await bumpPackageVersion({
 		packageName,
 		type,
 		preId: flags.preid,
@@ -50,10 +47,10 @@ export default async (
 		packageGraphs,
 		adapter,
 	});
-	if (previous) return { packages: packageData.filter(pkg => previous.get(pkg.name)?.rawContent !== pkg.rawContent || previous.get(pkg.name)?.version !== pkg.version).map(pkg => ({
+	if (previous) return { packages: changedPackages.toSorted((a, b) => a.name.localeCompare(b.name)).map(pkg => ({
 		name: pkg.name,
 		path: relative(rootDir, pkg.path).replaceAll('\\', '/'),
-		previousVersion: previous.get(pkg.name)?.version ?? null,
+		previousVersion: previous.get(pkg.name) ?? null,
 		version: pkg.version ?? null,
 	})) };
 };

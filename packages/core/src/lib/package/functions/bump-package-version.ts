@@ -164,7 +164,7 @@ const createBumpPackage = (packageName: string,
 	isSourcePackage: options.isSourcePackage,
 });
 
-export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Promise<void> => {
+export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Promise<PackageData[]> => {
 	const exact = isDefined(options.exact) ? options.exact : options.config.version.exact;
 	const preId = isDefined(options.preId) ? options.preId : options.config.version.preId;
 	const {
@@ -202,6 +202,7 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 	const packageNamesToBump = new Set(traversed.map(pkg => pkg.name));
 	const dependentsToBump = traversed.filter(pkg => pkg.name !== packageName);
 	const bumpGroups: BumpPackage[][] = [];
+	const changedPackages = new Set<PackageData>();
 
 	if (cascade) {
 		const sortedGroupsObj = generateTopologicalSortedGroups(packageGraphs.dependencies, logger);
@@ -277,6 +278,7 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 				);
 
 				(node.packageData as { version?: string }).version = bumpPackage.version;
+				changedPackages.add(node.packageData);
 			}), dependentWriteConcurrency);
 
 			await runBumpPackageHooks(
@@ -306,6 +308,8 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 		await adapter.bumpOwnVersion(
 			packageNode.packageData, bumpedVersion, logger,
 		);
+		(packageNode.packageData as { version?: string }).version = bumpedVersion;
+		changedPackages.add(packageNode.packageData);
 
 		const dependentWriteTasks: (() => Promise<void>)[] = [];
 		for (const dependent of dependentsToBump) {
@@ -314,6 +318,7 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 					dependent, packageName, bumpedVersion, exact, logger,
 				);
 				if (updated) {
+					changedPackages.add(dependent);
 					logger.debug(styleText('dim', `Updated dependency '${packageName}' in '${dependent.name}'.`));
 				}
 			});
@@ -329,4 +334,5 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions): Pr
 	await runBumpReadyHooks(
 		bump, bumpGroups, logger,
 	);
+	return [...changedPackages];
 };

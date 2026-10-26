@@ -63,6 +63,7 @@ export class MsbuildAdapter extends PackageAdapter {
 	private cpmCache = new Map<string, Map<string, string>>();
 
 	private cpmPathCache = new Map<string, string | null>();
+	private dependencyVersionChanges = new Map<string, Map<string, string>>();
 
 	async detect(cwd: string): Promise<boolean> {
 		try {
@@ -101,6 +102,7 @@ export class MsbuildAdapter extends PackageAdapter {
 		this.propertyFileCache.clear();
 		this.cpmCache.clear();
 		this.cpmPathCache.clear();
+		this.dependencyVersionChanges.clear();
 
 		const discoveredPaths: string[] = [];
 		for await (const path of scanPackagePaths(patterns, cwd)) {
@@ -252,6 +254,9 @@ export class MsbuildAdapter extends PackageAdapter {
 							if (result) {
 								logger?.debug(styleText('dim', `Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
 								await Bun.write(property.filePath, result.updatedRaw);
+								this.trackDependencyVersionChange(
+									property.filePath, property.name, newVersion,
+								);
 							}
 							packageData.version = newVersion;
 						}
@@ -308,17 +313,30 @@ export class MsbuildAdapter extends PackageAdapter {
 					raw, targetDependencyName, newVersion, exact, logger, dependentPackageData.name,
 				);
 				if (!result) {
-					return false;
+					// Another package may already have updated this shared reference.
+					return this.dependencyVersionChanges.get(normalisePath(destination))?.get(targetDependencyName) === newVersion;
 				}
 				updatedRaw = result.updatedRaw;
 			}
 
 			await Bun.write(destination, updatedRaw);
+			this.trackDependencyVersionChange(
+				destination, targetDependencyName, newVersion,
+			);
 			if (normalisePath(destination) === normalisePath(dependentPackageData.path)) {
 				dependentPackageData.rawContent = updatedRaw;
 			}
 			return true;
 		});
+	}
+
+	private trackDependencyVersionChange(
+		filePath: string, packageName: string, version: string,
+	) {
+		const path = normalisePath(filePath);
+		const versions = this.dependencyVersionChanges.get(path) ?? new Map<string, string>();
+		versions.set(packageName, version);
+		this.dependencyVersionChanges.set(path, versions);
 	}
 
 	private runLocked<T>(filePath: string, action: () => Promise<T>): Promise<T> {
