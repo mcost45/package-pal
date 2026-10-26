@@ -18,7 +18,7 @@ export default async (
 		throw new InvalidArgumentError('JSON output requires a package name and bump version type.');
 	}
 	const {
-		config, rootDir, adapter, packageData, packageGraphs,
+		config, rootDir, adapter, packageData, packageGraphs, comparePackages,
 	} = await loadWorkspace(flags);
 	if (packageName && !packageGraphs.dependencies.has(packageName)) {
 		throw new InvalidArgumentError(`Package '${packageName}' not found.`);
@@ -47,7 +47,7 @@ export default async (
 		packageGraphs,
 		adapter,
 	});
-	if (previous) return { packages: changedPackages.toSorted((a, b) => a.name.localeCompare(b.name)).map(pkg => ({
+	if (previous) return { packages: changedPackages.toSorted((a, b) => comparePackages(a.name, b.name)).map(pkg => ({
 		name: pkg.name,
 		path: relative(rootDir, pkg.path).replaceAll('\\', '/'),
 		previousVersion: previous.get(pkg.name) ?? null,

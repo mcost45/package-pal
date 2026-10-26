@@ -3,6 +3,7 @@ import type { PackageGraphs } from '@package-pal/core';
 
 interface GenerateGraphTreeOptions {
 	packageGraphs: PackageGraphs;
+	comparePackages: (a: string, b: string) => number;
 	dependents?: boolean | undefined;
 	full?: boolean | undefined;
 	packageName?: string | undefined;
@@ -11,47 +12,13 @@ interface GenerateGraphTreeOptions {
 
 export function generateGraphTree({
 	packageGraphs,
+	comparePackages,
 	dependents = false,
 	full = false,
 	packageName,
 	useColor = true,
 }: GenerateGraphTreeOptions): string {
 	const graph = dependents ? packageGraphs.dependents : packageGraphs.dependencies;
-
-	const getTransitiveWeightMap = () => {
-		const weightMap = new Map<string, number>();
-
-		for (const name of graph.keys()) {
-			const visited = new Set<string>();
-			const dfs = (curr: string) => {
-				if (visited.has(curr)) return;
-				visited.add(curr);
-				const node = graph.get(curr);
-				if (node) {
-					for (const dep of node.pointsToPackages) {
-						dfs(dep);
-					}
-				}
-			};
-			dfs(name);
-			weightMap.set(name, visited.size);
-		}
-
-		return weightMap;
-	};
-
-	const weightMap = getTransitiveWeightMap();
-
-	const sortPackages = (names: string[]): string[] => {
-		return [...names].sort((a, b) => {
-			const weightA = weightMap.get(a) ?? 0;
-			const weightB = weightMap.get(b) ?? 0;
-			if (weightB !== weightA) {
-				return weightB - weightA;
-			}
-			return a.localeCompare(b);
-		});
-	};
 
 	const formatNode = (name: string, version: string | undefined): string => {
 		const styledName = useColor ? styleText('cyan', name) : name;
@@ -95,12 +62,10 @@ export function generateGraphTree({
 			return;
 		}
 
-		const childNames = sortPackages(Array.from(node?.pointsToPackages ?? []));
-
 		// Check if already visited globally
 		const alreadyVisited = globalVisited.has(name);
 		if (!full && alreadyVisited && !isRoot) {
-			if (childNames.length > 0) {
+			if (node?.pointsToPackages.size) {
 				line += ' ...';
 			}
 			lines.push(line);
@@ -111,6 +76,7 @@ export function generateGraphTree({
 
 		// Record visit
 		globalVisited.add(name);
+		const childNames = Array.from(node?.pointsToPackages ?? []).sort(comparePackages);
 
 		// Recurse into children
 		if (childNames.length > 0) {
@@ -154,7 +120,7 @@ export function generateGraphTree({
 			}
 		}
 
-		const sortedRoots = sortPackages(roots);
+		const sortedRoots = roots.sort(comparePackages);
 
 		// Print trees for all detected roots
 		let first = true;
@@ -169,7 +135,8 @@ export function generateGraphTree({
 		}
 
 		// Print any leftover unvisited nodes (e.g. cycles disconnected from roots)
-		const leftovers = sortPackages(Array.from(graph.keys()).filter(name => !globalVisited.has(name)));
+		const leftovers = Array.from(graph.keys()).filter(name => !globalVisited.has(name))
+			.sort(comparePackages);
 
 		for (const leftover of leftovers) {
 			// A leftover might have already been visited by a previous leftover tree

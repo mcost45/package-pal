@@ -53,6 +53,100 @@ describe('Watch configuration and package processing', () => {
 	);
 
 	test.each([false, true])(
+		'Preserves workspace ordering in a filtered watch when partialProcessing=%s', async (partialProcessing) => {
+			await writePackage(
+				root, 'Zed', '1.0.0', { Lib: '*' },
+			);
+			await writePackage(
+				root, 'Middle', '1.0.0', { Base: '*' },
+			);
+			await writePackage(root, 'Base');
+			await writePackage(root, 'Lib');
+			await writePackage(
+				root, 'App', '1.0.0', {
+					Lib: '*',
+					Middle: '*',
+				},
+			);
+			await Bun.write(join(root, 'ppal.config.ts'), `
+const processed = [];
+export default {
+  adapter: 'package-json', packages: '*',
+  watch: { debounceMs: 20, subprocess: { concurrency: 1, partialProcessing: ${String(partialProcessing)} }, hooks: {
+    onProcessPackage: props => { if (props.totalChanges.size) processed.push(props.name); },
+    onPackagesReady: props => {
+      if (!props.totalChanges.size) return console.log('INITIAL_READY');
+      console.log('PROCESSED:' + JSON.stringify(processed));
+      console.log('ORDER:' + JSON.stringify(props.totalProcessOrder));
+    },
+  } },
+};`);
+			const listed = await runCli(root, [
+				'list',
+				'Lib',
+				'--json',
+			]);
+			expect(listed.code).toBe(0);
+			const { data } = JSON.parse(listed.stdout) as { data: { packages: { name: string }[] } };
+			expect(data.packages.map(pkg => pkg.name)).toEqual([
+				'Lib',
+				'Zed',
+				'App',
+			]);
+			const cli = startCli(root, ['watch']);
+			try {
+				await cli.waitFor(/INITIAL_READY\n/);
+				await Bun.write(join(root, 'Lib/source.ts'), 'changed');
+				await cli.waitFor(/ORDER:.*\n/);
+				expect(cli.output).toContain('PROCESSED:["Lib","Zed","App"]');
+				expect(cli.output).toContain('ORDER:[["Lib"],["Zed"],["App"]]');
+			} finally {
+				await cli.stop();
+			}
+		}, integrationTestTimeoutMs,
+	);
+
+	test.each([1, undefined])(
+		'Waits for dependencies below a cycle before processing dependents with concurrency=%s', async (concurrency) => {
+			await writePackage(
+				root, 'CycleA', '1.0.0', { CycleB: '*' },
+			);
+			await writePackage(
+				root, 'CycleB', '1.0.0', { CycleA: '*' },
+			);
+			await writePackage(
+				root, 'Lib', '1.0.0', { CycleA: '*' },
+			);
+			await writePackage(
+				root, 'App', '1.0.0', { Lib: '*' },
+			);
+			await Bun.write(join(root, 'ppal.config.ts'), `
+let libReady = false;
+let appHadDependency = false;
+export default {
+  adapter: 'package-json', packages: '*', logLevel: 'silent',
+  watch: { debounceMs: 20, subprocess: { concurrency: ${String(concurrency)} }, hooks: {
+    onProcessPackage: async props => {
+      if (props.name === 'Lib') { await Promise.resolve(); libReady = true; }
+      if (props.name === 'App') appHadDependency = libReady;
+    },
+    onPackagesReady: props => console.log(props.totalChanges.size
+      ? 'APP_DEPENDENCY_READY:' + appHadDependency : 'INITIAL_READY'),
+  } },
+};`);
+			const cli = startCli(root, ['watch']);
+			try {
+				await cli.waitFor(/INITIAL_READY\n/);
+				await Bun.write(join(root, 'Lib/source.ts'), 'changed');
+				await cli.waitFor(/APP_DEPENDENCY_READY:(?:true|false)\n/);
+				expect(cli.output).toContain('APP_DEPENDENCY_READY:true');
+			} finally {
+				await cli.stop();
+			}
+		}, integrationTestTimeoutMs,
+	);
+
+	test.each([false, true])(
 		'Processes every affected circular package when partialProcessing=%s',
 		async (partialProcessing) => {
 			await writePackage(

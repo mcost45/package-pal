@@ -33,17 +33,17 @@ test(
 			data: {
 				direction: 'dependents',
 				packages: [{
-					name: 'app',
-					version: '1.0.0',
-					path: 'app/package.json',
-					dependencies: ['lib'],
-					dependents: [],
-				}, {
 					name: 'lib',
 					version: '1.0.0',
 					path: 'lib/package.json',
 					dependencies: [],
 					dependents: ['app'],
+				}, {
+					name: 'app',
+					version: '1.0.0',
+					path: 'app/package.json',
+					dependencies: ['lib'],
+					dependents: [],
 				}],
 			},
 			error: null,
@@ -66,7 +66,7 @@ test.each([
 		],
 		data: {
 			command: 'echo CHILD_OUTPUT',
-			packages: ['app', 'lib'],
+			packages: ['lib', 'app'],
 		},
 	},
 	{
@@ -77,15 +77,15 @@ test.each([
 			'patch',
 		],
 		data: { packages: [{
-			name: 'app',
-			path: 'app/package.json',
-			previousVersion: '1.0.0',
-			version: '1.0.0',
-		}, {
 			name: 'lib',
 			path: 'lib/package.json',
 			previousVersion: '1.0.0',
 			version: '1.0.1',
+		}, {
+			name: 'app',
+			path: 'app/package.json',
+			previousVersion: '1.0.0',
+			version: '1.0.0',
 		}] },
 	},
 ])(
@@ -234,7 +234,7 @@ test.each(['yes', '1'])(
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({
 			code: 0,
-			data: { packages: [{ name: 'app' }, { name: 'lib' }] },
+			data: { packages: [{ name: 'lib' }, { name: 'app' }] },
 		});
 	}, integrationTestTimeoutMs,
 );
@@ -323,15 +323,15 @@ test.each([
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [
 			{
-				name: 'App',
-				path: 'app/App.csproj',
-				previousVersion: '2.0.0',
-				version: '2.0.0',
-			},
-			{
 				name: 'Lib',
 				path: 'lib/Lib.csproj',
 				previousVersion: '1.0.0',
+				version: '2.0.0',
+			},
+			{
+				name: 'App',
+				path: 'app/App.csproj',
+				previousVersion: '2.0.0',
 				version: '2.0.0',
 			},
 			{
@@ -378,13 +378,13 @@ test(
 		]);
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
-			name: 'app',
-			previousVersion: '1.0.0',
-			version: '1.1.0',
-		}, {
 			name: 'lib',
 			previousVersion: '1.0.0',
 			version: '1.0.1',
+		}, {
+			name: 'app',
+			previousVersion: '1.0.0',
+			version: '1.1.0',
 		}] } });
 	}, integrationTestTimeoutMs,
 );
@@ -433,7 +433,7 @@ test(
 		expect(events).toContainEqual({
 			schemaVersion: 1,
 			code: 0,
-			data: { watching: ['app', 'lib'] },
+			data: { watching: ['lib', 'app'] },
 			error: null,
 		});
 		expect(events).toContainEqual({

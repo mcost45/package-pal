@@ -1,19 +1,12 @@
-import {
-	getPackageCircularDependencyPaths,
-	getPackageOrder,
-} from '@package-pal/core';
+import { getPackageCircularDependencyPaths } from '@package-pal/core';
 import type { Flags } from '../check-circular.ts';
 import type { CliContext } from '../common.ts';
 import { loadWorkspace } from './load-workspace.ts';
 
 export default async function (this: CliContext, flags: Flags) {
 	const {
-		config, packageGraphs,
+		config, packageGraphs, packageOrder,
 	} = await loadWorkspace(flags);
-	const packageOrder = getPackageOrder({
-		config,
-		packageGraphs,
-	});
 	const circularDependencyPaths = getPackageCircularDependencyPaths({
 		config,
 		packageGraphs,

@@ -1,18 +1,11 @@
-import {
-	forEachPackage,
-	getPackageOrder,
-} from '@package-pal/core';
+import { forEachPackage } from '@package-pal/core';
 import type { Flags } from '../for-each.ts';
 import { loadWorkspace } from './load-workspace.ts';
 
 export default async (flags: Flags, rawCommand: string) => {
 	const {
-		config, packageData, packageGraphs,
+		config, packageData, packageGraphs, packageOrder,
 	} = await loadWorkspace(flags);
-	const packageOrder = getPackageOrder({
-		config,
-		packageGraphs,
-	});
 
 	await forEachPackage({
 		packageGraphs,

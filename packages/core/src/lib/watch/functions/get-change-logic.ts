@@ -29,17 +29,26 @@ export const getChangeLogic = (
 		logger?.debug(styleText('dim', `Changed file paths: ${changedFilePaths.map(filePath => `'${filePath}'`).join(', ')}.`));
 	}
 
-	const packageOrder = generateTopologicalSortedGroups(packageGraphs.dependents, logger);
+	const packageOrder = generateTopologicalSortedGroups(packageGraphs.dependencies, logger);
 	const packageProcessOrder = packageOrder.circular.length > 0
-		? packageOrder.groups.toReversed().concat([packageOrder.circular])
-		: packageOrder.groups.toReversed();
+		? packageOrder.groups.concat([packageOrder.circular])
+		: packageOrder.groups;
 	const packageRankings = generateTopologicalRanking(packageProcessOrder);
 
 	const changedPackageSubgraph = extractSubgraph(packageGraphs.dependents, changedPackages);
-	const changedPackageOrder = generateTopologicalSortedGroups(changedPackageSubgraph, logger);
-	const changedPackageProcessOrder = changedPackageOrder.circular.length > 0
-		? changedPackageOrder.groups.toReversed().concat([changedPackageOrder.circular])
-		: changedPackageOrder.groups.toReversed();
+	const changedPackageProcessOrder = packageOrder.groups
+		.map(group => group.filter(name => changedPackageSubgraph.has(name)))
+		.filter(group => group.length > 0);
+	if (packageOrder.circular.length) {
+		// Affected packages below a workspace cycle can still form an acyclic graph.
+		const circularPackages = new Set(packageOrder.circular);
+		const remainingSubgraph = new Map([...changedPackageSubgraph].filter(([name]) => circularPackages.has(name)));
+		const remainingOrder = generateTopologicalSortedGroups(
+			remainingSubgraph, logger, true,
+		);
+		changedPackageProcessOrder.push(...remainingOrder.groups);
+		if (remainingOrder.circular.length) changedPackageProcessOrder.push(remainingOrder.circular);
+	}
 
 	const isSubgraphOfPrevious = !!lastProcessedSubgraph && isSubgraph(lastProcessedSubgraph, changedPackageSubgraph);
 	const isDisjointFromPrevious = !lastProcessedSubgraph || (!isSubgraphOfPrevious && isDisjoint(lastProcessedSubgraph, changedPackageSubgraph));

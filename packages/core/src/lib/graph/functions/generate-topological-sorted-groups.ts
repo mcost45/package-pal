@@ -15,7 +15,9 @@ const getCircularDependencies = (inDegree: Map<string, number>) => {
 	});
 };
 
-export const generateTopologicalSortedGroups = (packageGraph: PackageGraph, logger?: Logger): PackageOrder => {
+export const generateTopologicalSortedGroups = (
+	packageGraph: PackageGraph, logger?: Logger, reverse = false,
+): PackageOrder => {
 	logger?.debug(styleText('dim', 'Generating topological sorted groups...'));
 	const inDegree = new Map<string, number>();
 	const graph = new Map<string, Set<string>>();
@@ -27,12 +29,14 @@ export const generateTopologicalSortedGroups = (packageGraph: PackageGraph, logg
 
 	for (const [packageName, node] of packageGraph) {
 		for (const dependencyName of node.pointsToPackages) {
-			const adj = graph.get(dependencyName);
+			const before = reverse ? packageName : dependencyName;
+			const after = reverse ? dependencyName : packageName;
+			const adj = graph.get(before);
 			if (adj) {
-				adj.add(packageName);
+				adj.add(after);
 			}
-			const currentDeg = inDegree.get(packageName) ?? 0;
-			inDegree.set(packageName, currentDeg + 1);
+			const currentDeg = inDegree.get(after) ?? 0;
+			inDegree.set(after, currentDeg + 1);
 		}
 	}
 

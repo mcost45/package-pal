@@ -55,7 +55,9 @@ export const getPackageGraphs = (options: GetPackageGraphOptions): PackageGraphs
  */
 export const getPackageOrder = (options: GetPackageOrderOptions): PackageOrder => {
 	checkBun();
-	return generateTopologicalSortedGroups(options.packageGraphs.dependencies, options.config.logger);
+	return generateTopologicalSortedGroups(
+		options.packageGraphs.dependencies, options.config.logger, options.reverse,
+	);
 };
 
 /**

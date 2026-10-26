@@ -8,7 +8,7 @@ import {
 
 export default async (flags: Flags, packageName?: string) => {
 	const {
-		config, rootDir, packageData, packageGraphs,
+		config, rootDir, packageData, packageGraphs, comparePackages,
 	} = await loadWorkspace(flags);
 	if (packageName && !packageGraphs.dependencies.has(packageName)) {
 		throw new InvalidArgumentError(`Package "${packageName}" not found in the workspace.`);
@@ -19,13 +19,14 @@ export default async (flags: Flags, packageName?: string) => {
 		return {
 			direction: flags.reverse ? 'dependencies' : 'dependents',
 			packages: serializePackages(
-				selected ? packageData.filter(pkg => selected.has(pkg.name)) : packageData, packageGraphs, rootDir,
+				selected ? packageData.filter(pkg => selected.has(pkg.name)) : packageData, packageGraphs, rootDir, comparePackages,
 			),
 		};
 	}
 
 	const tree = generateGraphTree({
 		packageGraphs,
+		comparePackages,
 		dependents: !flags.reverse,
 		full: flags.full,
 		packageName,

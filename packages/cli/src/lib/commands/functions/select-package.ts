@@ -10,7 +10,7 @@ export const selectPackage = async (packageData: PackageData[]) => {
 	const options = packageData.map(({ name }) => ({
 		label: name,
 		value: name,
-	}));
+	})).sort((a, b) => a.label.localeCompare(b.label));
 
 	const packageName
 		= packageData.length >= minOptionsForSearch
