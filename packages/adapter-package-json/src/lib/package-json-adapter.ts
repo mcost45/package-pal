@@ -3,7 +3,7 @@ import {
 } from 'path';
 import { styleText } from 'util';
 import type {
-	Logger, PackageData,
+	Logger, PackageData, PackageFileEditor,
 } from '@package-pal/core';
 import {
 	PackageAdapter, scanPackagePaths,
@@ -29,6 +29,10 @@ export class PackageJsonAdapter extends PackageAdapter {
 	readonly manifestPattern = 'package.json' as const;
 	readonly defaultPatterns = ['packages/*'];
 	private fileUpdates = new Map<string, Promise<void>>();
+
+	override createPreview(editor: PackageFileEditor): PackageJsonAdapter {
+		return new PackageJsonAdapter(editor);
+	}
 
 	async detect(cwd: string): Promise<boolean> {
 		try {
@@ -127,11 +131,11 @@ export class PackageJsonAdapter extends PackageAdapter {
 		const path = resolve(packageData.path);
 		const previous = this.fileUpdates.get(path) ?? Promise.resolve();
 		const current = previous.then(async () => {
-			const raw = await Bun.file(path).text();
+			const raw = await this.editor.read(path);
 			const manifest = parsePackageManifest(raw);
 			const modified = update(manifest);
 			const updated = modified ? serializePackageJson(manifest, raw) : raw;
-			if (modified) await Bun.write(path, updated);
+			if (modified) await this.editor.write(path, updated);
 			Object.assign(packageData, packageDataFromManifest(
 				packageData.path, updated, manifest,
 			));

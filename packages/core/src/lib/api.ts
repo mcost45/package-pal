@@ -8,6 +8,7 @@ import type { PackageGraphs } from './graph/types/package-graphs.ts';
 import type { PackageOrder } from './graph/types/package-order.ts';
 import { bumpPackageVersion as doBumpPackageVersion } from './package/functions/bump-package-version.ts';
 import { loadPackages } from './package/functions/load-packages.ts';
+import { previewBumpPackageVersion as doPreviewBumpPackageVersion } from './package/functions/preview-bump-package-version.ts';
 import { runForEachPackage } from './package/functions/run-for-each-package.ts';
 import type { PackageData } from './package/types/package-data.ts';
 import type { BumpPackageVersionOptions } from './types/bump-package-version-options.ts';
@@ -81,6 +82,12 @@ export const getPackageCircularDependencyPaths = (options: GetPackageCircularDep
 export const bumpPackageVersion = (options: BumpPackageVersionOptions): Promise<PackageData[]> => {
 	checkBun();
 	return doBumpPackageVersion(options);
+};
+
+/** Previews version and reference edits without writing files or invoking hooks. */
+export const previewBumpPackageVersion = (options: BumpPackageVersionOptions) => {
+	checkBun();
+	return doPreviewBumpPackageVersion(options);
 };
 
 /**

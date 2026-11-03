@@ -9,6 +9,15 @@ export interface CommonFlags {
 	json?: boolean;
 }
 
+export interface DryRunFlags extends CommonFlags { dryRun?: boolean }
+
+export const dryRunParameters: TypedCommandFlagParameters<Readonly<Pick<DryRunFlags, 'dryRun'>>, CliContext> = { flags: { dryRun: {
+	kind: 'boolean',
+	brief: 'Preview the work without writing files, invoking hooks, or running commands',
+	optional: true,
+	withNegated: false,
+} } };
+
 export interface CliContext extends CommandContext { output: CommandOutput }
 
 export const buildCliCommand = <const FLAGS extends Readonly<Partial<Record<keyof FLAGS, unknown>>>, const ARGS extends BaseArgs = []>(

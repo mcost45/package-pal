@@ -2,10 +2,10 @@ import {
 	BumpVersionType, type BumpVersionType as BumpVersionTypeValue,
 } from '@package-pal/core';
 import {
-	type CommonFlags, buildCliCommand, commonParameters,
+	type DryRunFlags, buildCliCommand, commonParameters, dryRunParameters,
 } from './common.ts';
 
-export interface Flags extends CommonFlags {
+export interface Flags extends DryRunFlags {
 	preid?: string;
 	exact?: boolean;
 	cascade?: BumpVersionTypeValue;
@@ -24,6 +24,7 @@ export const bump = buildCliCommand<Flags, [string?, BumpVersionTypeValue?]>({
 	parameters: {
 		flags: {
 			...commonParameters.flags,
+			...dryRunParameters.flags,
 			preid: {
 				kind: 'parsed',
 				parse: String,

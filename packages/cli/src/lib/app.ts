@@ -42,7 +42,10 @@ const app: Application<CliContext> = buildApplication(
 	root,
 	{
 		name: assertDefined(Object.keys(packageJson.bin)[0]),
-		scanner: { caseStyle: 'allow-kebab-for-camel' },
+		scanner: {
+			caseStyle: 'allow-kebab-for-camel',
+			allowArgumentEscapeSequence: true,
+		},
 		determineExitCode: getErrorExitCode,
 	},
 	{
@@ -89,13 +92,16 @@ export const init = async () => {
 	const output = new CommandOutput(json);
 	const restore = output.redirect();
 	try {
-		// Let Stricli validate command flags even when --json precedes the route.
+		// Let Stricli validate shared boolean flags even when they precede the route.
 		const leading: string[] = [];
-		while (args[0] === '--json' || args[0]?.startsWith('--json=')) leading.push(assertDefined(args.shift()));
+		while (args[0] && /^--(?:json|dry-run)(?:=|$)/.test(args[0])) leading.push(assertDefined(args.shift()));
 		if (args[0] && !args[0].startsWith('-')) args.splice(
 			1, 0, ...leading,
 		);
 		else for (const flag of leading) {
+			if (flag === '--dry-run' || flag.startsWith('--dry-run=')) {
+				throw new InvalidArgumentError('--dry-run requires a bump or for-each command.');
+			}
 			try {
 				parseJsonFlag(flag);
 			} catch {

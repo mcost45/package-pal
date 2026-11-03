@@ -1,8 +1,20 @@
 import type { BumpPackage } from '../../configuration/types/bump-package-callback-props.ts';
 import type { Logger } from '../../configuration/types/logger.ts';
 import type { PackageData } from './package-data.ts';
+import { PackageFileEditor } from './package-file-editor.ts';
 
 export abstract class PackageAdapter {
+	protected readonly editor: PackageFileEditor;
+
+	constructor(editor = new PackageFileEditor()) {
+		this.editor = editor;
+	}
+
+	/** Returns isolated adapter state using the supplied preview file editor. */
+	createPreview(_editor: PackageFileEditor): PackageAdapter {
+		throw new Error(`Adapter '${this.name}' does not support dry-run previews.`);
+	}
+
 	/**
 	 * Unique identifier for the adapter (e.g., 'package-json', 'msbuild').
 	 */

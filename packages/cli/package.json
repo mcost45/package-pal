@@ -32,7 +32,8 @@
 		"@package-pal/adapter-msbuild": "workspace:*",
 		"@types/bun": "catalog:",
 		"typescript": "catalog:",
-		"@types/node": "^26.6.5"
+		"@types/node": "^26.6.6",
+		"diff": "^9.0.0"
 	},
 	"optionalDependencies": {
 		"@package-pal/cli-linux-x64": "0.0.22",

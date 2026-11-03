@@ -3,6 +3,7 @@ import {
 	assertDefined, runAsync,
 } from '@package-pal/util';
 import type { Logger } from '../../configuration/types/logger.ts';
+import { getPackageExecutionGroups } from '../../graph/functions/get-package-execution-groups.ts';
 import type { PackageGraphs } from '../../graph/types/package-graphs.ts';
 import type { PackageOrder } from '../../graph/types/package-order.ts';
 import { runSubprocess } from '../../process/functions/run-subprocess.ts';
@@ -19,12 +20,7 @@ export const runForEachPackage = async (
 	concurrency?: number,
 ) => {
 	const controller = new AbortController();
-	let processPackageOrder = packageOrder.circular.length > 0
-		? packageOrder.groups.concat([packageOrder.circular])
-		: packageOrder.groups;
-	if (!topological) {
-		processPackageOrder = [processPackageOrder.flat()];
-	}
+	const processPackageOrder = getPackageExecutionGroups(packageOrder, topological);
 
 	for (const group of processPackageOrder) {
 		await runAsync(group.map(packageName => async () => {

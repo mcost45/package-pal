@@ -1,7 +1,7 @@
 import { resolve } from 'path';
 import { styleText } from 'util';
 import type {
-	BumpPackage, Logger, PackageData,
+	BumpPackage, Logger, PackageData, PackageFileEditor,
 } from '@package-pal/core';
 import {
 	PackageAdapter, scanPackagePaths,
@@ -64,6 +64,16 @@ export class MsbuildAdapter extends PackageAdapter {
 
 	private cpmPathCache = new Map<string, string | null>();
 	private dependencyVersionChanges = new Map<string, Map<string, string>>();
+
+	override createPreview(editor: PackageFileEditor): MsbuildAdapter {
+		const preview = new MsbuildAdapter(editor);
+		// Only edit-time caches are needed. Mutable values must be isolated.
+		preview.projectPropertyMaps = structuredClone(this.projectPropertyMaps);
+		preview.packageVersionProperties = new Map(this.packageVersionProperties);
+		preview.cpmPathCache = new Map(this.cpmPathCache);
+		preview.dependencyVersionChanges = structuredClone(this.dependencyVersionChanges);
+		return preview;
+	}
 
 	async detect(cwd: string): Promise<boolean> {
 		try {
@@ -203,10 +213,10 @@ export class MsbuildAdapter extends PackageAdapter {
 
 		if (!property) {
 			return this.runLocked(packageData.path, async () => {
-				const raw = decodeXml(await Bun.file(packageData.path).bytes());
+				const raw = await this.editor.read(packageData.path, decodeXml);
 				const updatedRaw = bumpMsbuildVersion(raw, newVersion);
 				logger?.info(`Updating '${packageData.name}' project version: ${packageData.version ?? ''} → ${newVersion}.`);
-				await Bun.write(packageData.path, updatedRaw);
+				await this.editor.write(packageData.path, updatedRaw);
 				packageData.rawContent = updatedRaw;
 				packageData.version = newVersion;
 			});
@@ -215,7 +225,7 @@ export class MsbuildAdapter extends PackageAdapter {
 		return this.runLocked(property.filePath, async () => {
 			const file = Bun.file(property.filePath);
 			if (!await file.exists()) return;
-			const raw = decodeXml(await file.bytes());
+			const raw = await this.editor.read(property.filePath, decodeXml);
 
 			switch (property.type) {
 				case PackageVersionSourceType.Property:
@@ -223,7 +233,7 @@ export class MsbuildAdapter extends PackageAdapter {
 						raw, property.name, newVersion,
 					);
 					logger?.info(`Updating '${property.filePath}' MSBuild property '${property.name}': ${packageData.version ?? ''} → ${newVersion}.`);
-					await Bun.write(property.filePath, updatedRaw);
+					await this.editor.write(property.filePath, updatedRaw);
 
 					const projectPropertyMap = this.projectPropertyMaps.get(normalisedPath);
 					const mapped = projectPropertyMap?.get(property.name.toLowerCase());
@@ -237,7 +247,7 @@ export class MsbuildAdapter extends PackageAdapter {
 					);
 					if (result) {
 						logger?.debug(styleText('dim', `Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
-						await Bun.write(property.filePath, result.updatedRaw);
+						await this.editor.write(property.filePath, result.updatedRaw);
 						this.trackDependencyVersionChange(
 							property.filePath, property.name, newVersion,
 						);
@@ -256,10 +266,10 @@ export class MsbuildAdapter extends PackageAdapter {
 	): Promise<boolean> {
 		const projectPropertyMap = this.projectPropertyMaps.get(normalisePath(dependentPackageData.path));
 		let referencePath = dependentPackageData.path;
-		let referenceRoot = parseProject(await Bun.file(referencePath).bytes());
+		let referenceRoot = parseProject(await this.editor.readForParsing(referencePath, decodeXml));
 		const cpmPath = findCpmFile(referencePath, this.cpmPathCache);
 		if (cpmPath) {
-			const cpmRoot = parseProject(await Bun.file(cpmPath).bytes());
+			const cpmRoot = parseProject(await this.editor.readForParsing(cpmPath, decodeXml));
 			const status = analyzeCpmFile(cpmRoot, targetDependencyName);
 			if (status.enabled && status.hasPackage) {
 				referencePath = cpmPath;
@@ -273,7 +283,7 @@ export class MsbuildAdapter extends PackageAdapter {
 		// Resolve the destination before locking: a property can live in the reference file itself.
 		const destination = resolvedProp?.filePath ?? referencePath;
 		return this.runLocked(destination, async () => {
-			const raw = decodeXml(await Bun.file(destination).bytes());
+			const raw = await this.editor.read(destination, decodeXml);
 			let updatedRaw: string;
 			if (resolvedProp && propName) {
 				updatedRaw = updateMsbuildProperty(
@@ -292,7 +302,7 @@ export class MsbuildAdapter extends PackageAdapter {
 				updatedRaw = result.updatedRaw;
 			}
 
-			await Bun.write(destination, updatedRaw);
+			await this.editor.write(destination, updatedRaw);
 			this.trackDependencyVersionChange(
 				destination, targetDependencyName, newVersion,
 			);

@@ -1,8 +1,8 @@
 import {
-	type CommonFlags, buildCliCommand, commonParameters,
+	type DryRunFlags, buildCliCommand, commonParameters, dryRunParameters,
 } from './common.ts';
 
-export interface Flags extends CommonFlags {
+export interface Flags extends DryRunFlags {
 	concurrency?: number;
 	topological: boolean;
 }
@@ -12,6 +12,7 @@ export const forEach = buildCliCommand<Flags, [string]>({
 	parameters: {
 		flags: {
 			...commonParameters.flags,
+			...dryRunParameters.flags,
 			concurrency: {
 				kind: 'parsed',
 				parse: (value) => {
