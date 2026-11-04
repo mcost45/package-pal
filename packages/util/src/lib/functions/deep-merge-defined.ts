@@ -11,16 +11,17 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 	);
 };
 
-export const deepMergeDefined = <A extends object, B extends object>(a: A, b: B): A & DeepFilterDefined<B> => {
-	a = { ...a };
-	b = { ...b };
-	const result = a as object;
+export const deepMergeDefined = <A extends object, B extends object>(
+	a: A,
+	b: B,
+): A & DeepFilterDefined<B> => {
+	const result = { ...a } as Record<string, unknown>;
 	const stack: {
-		target: object;
-		source: object;
+		target: Record<string, unknown>;
+		source: Record<string, unknown>;
 	}[] = [{
 		target: result,
-		source: b,
+		source: b as Record<string, unknown>,
 	}];
 
 	while (stack.length) {
@@ -33,23 +34,36 @@ export const deepMergeDefined = <A extends object, B extends object>(a: A, b: B)
 				continue;
 			}
 
-			const sourceVal = source[key as keyof typeof source];
-			const targetVal = target[key as keyof typeof target];
+			const sourceVal = source[key];
+			const targetVal = target[key];
 
 			if (!isDefined(sourceVal)) {
 				continue;
 			}
 
 			if (isPlainObject(targetVal) && isPlainObject(sourceVal)) {
-				// @ts-expect-error Setup next iteration
-				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-				target[key as keyof typeof target] ??= {};
+				const child = { ...targetVal };
+				Object.defineProperty(
+					target, key, {
+						value: child,
+						writable: true,
+						enumerable: true,
+						configurable: true,
+					},
+				);
 				stack.push({
-					target: target[key as keyof typeof target],
+					target: child,
 					source: sourceVal,
 				});
 			} else {
-				target[key as keyof typeof target] = sourceVal;
+				Object.defineProperty(
+					target, key, {
+						value: sourceVal,
+						writable: true,
+						enumerable: true,
+						configurable: true,
+					},
+				);
 			}
 		}
 	}

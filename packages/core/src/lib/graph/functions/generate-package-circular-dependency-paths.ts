@@ -13,6 +13,7 @@ const findStronglyConnectedComponents = (graph: PackageGraph) => {
 	const lowlinks = new Map<string, number>();
 	const stack: string[] = [];
 	const onStack = new Set<string>();
+	// Indexed nodes are discovered; onStack contains nodes not yet assigned to a component.
 	const sccs: string[][] = [];
 
 	const strongConnect = (node: string) => {
@@ -26,12 +27,14 @@ const findStronglyConnectedComponents = (graph: PackageGraph) => {
 		for (const neighbor of neighbors) {
 			if (!indices.has(neighbor)) {
 				strongConnect(neighbor);
-				lowlinks.set(node, Math.min(assertDefined(lowlinks.get(node)), assertDefined(lowlinks.get(neighbor))));
+				lowlinks.set(node,
+					Math.min(assertDefined(lowlinks.get(node)), assertDefined(lowlinks.get(neighbor))));
 				continue;
 			}
 
 			if (onStack.has(neighbor)) {
-				lowlinks.set(node, Math.min(assertDefined(lowlinks.get(node)), assertDefined(indices.get(neighbor))));
+				lowlinks.set(node,
+					Math.min(assertDefined(lowlinks.get(node)), assertDefined(indices.get(neighbor))));
 			}
 		}
 
@@ -48,7 +51,8 @@ const findStronglyConnectedComponents = (graph: PackageGraph) => {
 			}
 
 			const firstNode = scc[0];
-			const isSelfCycle = !!firstNode && (graph.get(firstNode)?.pointsToPackages.has(firstNode) ?? false);
+			const isSelfCycle
+				= !!firstNode && (graph.get(firstNode)?.pointsToPackages.has(firstNode) ?? false);
 
 			if (scc.length > 1 || isSelfCycle) {
 				sccs.push(scc);
@@ -90,7 +94,8 @@ export const generatePackageCircularDependencyPaths = (
 				return `\t${(index + 1).toString()}. ` + cycle.map(name => `'${name}'`).join(' → ');
 			})
 			.join('\n');
-		logger.warn(styleText('yellow', `${sampleCycles.length.toString()} cyclic paths found:\n${sampleCycleContents}`));
+		logger.warn(styleText('yellow',
+			`${sampleCycles.length.toString()} cyclic paths found:\n${sampleCycleContents}`));
 	} else {
 		logger.debug(styleText('dim', `No cyclic paths found.`));
 	}

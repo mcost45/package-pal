@@ -10,6 +10,7 @@
 		}
 	],
 	"compilerOptions": {
+		"types": ["bun"],
 		"paths": {
 			"@package-pal/*": ["./packages/*/src/index.ts"]
 		},

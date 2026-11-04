@@ -16,10 +16,13 @@ const getCircularDependencies = (inDegree: Map<string, number>) => {
 };
 
 export const generateTopologicalSortedGroups = (
-	packageGraph: PackageGraph, logger?: Logger, reverse = false,
+	packageGraph: PackageGraph,
+	logger?: Logger,
+	reverse = false,
 ): PackageOrder => {
 	logger?.debug(styleText('dim', 'Generating topological sorted groups...'));
 	const inDegree = new Map<string, number>();
+	// A missing entry has been emitted; zero means ready; positive means blocked on predecessors.
 	const graph = new Map<string, Set<string>>();
 
 	for (const [packageName] of packageGraph) {
@@ -72,11 +75,13 @@ export const generateTopologicalSortedGroups = (
 		ready = nextReady;
 	}
 
-	logger?.debug(styleText('dim', `Sorted packages into ${result.length.toString()} sequential groups of parallelizable dependencies.`));
+	logger?.debug(styleText('dim',
+		`Sorted packages into ${result.length.toString()} sequential groups of parallelizable dependencies.`));
 
 	const circular = getCircularDependencies(inDegree);
 	if (circular.length) {
-		logger?.warn(styleText('yellow', `${circular.length.toString()} packages could not be sorted due to circular dependencies. Correct ordering cannot be guaranteed.`));
+		logger?.warn(styleText('yellow',
+			`${circular.length.toString()} packages could not be sorted due to circular dependencies. Correct ordering cannot be guaranteed.`));
 	}
 
 	return {

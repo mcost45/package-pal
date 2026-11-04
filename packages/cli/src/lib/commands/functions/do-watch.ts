@@ -14,12 +14,31 @@ export default async function (this: CliContext, flags: Flags) {
 		throw new Error('No watch hooks defined. The watch command has nothing to do; please configure at least one watch hook.');
 	}
 
-	this.output.streaming = !!flags.json;
-	watchPackages({
+	this.output.startStreaming();
+	const watcher = watchPackages({
 		config,
 		packageData,
 		packageGraphs,
 		rootDir,
 	});
+	const stop = () => {
+		void watcher.close().catch(noOp);
+	};
+	let started = false;
+	process.once('SIGINT', stop);
+	process.once('SIGTERM', stop);
+	void watcher.closed
+		.catch((error: unknown) => {
+			if (!started) return;
+			process.exitCode = 1;
+			this.output.process.stderr.write(error instanceof Error ? error.message : String(error));
+		})
+		.finally(() => {
+			process.removeListener('SIGINT', stop);
+			process.removeListener('SIGTERM', stop);
+			if (started) this.output.close();
+		});
+	await watcher.ready;
+	started = true;
 	return { watching: packageData.map(pkg => pkg.name) };
 }

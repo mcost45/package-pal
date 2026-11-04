@@ -1,13 +1,20 @@
 import { Console } from 'console';
 import { stripVTControlCharacters } from 'util';
 import { noOp } from '@package-pal/util';
+import type { ValueOf } from '@package-pal/util';
 import { ExitCode } from '@stricli/core';
 
 export class InvalidArgumentError extends Error {}
 
 export const getErrorExitCode = (error: unknown): number => {
-	if (typeof error === 'object' && error !== null && 'exitCode' in error
-		&& typeof error.exitCode === 'number' && Number.isSafeInteger(error.exitCode) && error.exitCode > 0) {
+	if (
+		typeof error === 'object'
+		&& error !== null
+		&& 'exitCode' in error
+		&& typeof error.exitCode === 'number'
+		&& Number.isSafeInteger(error.exitCode)
+		&& error.exitCode > 0
+	) {
 		return error.exitCode;
 	}
 	return error instanceof InvalidArgumentError ? 2 : 1;
@@ -19,9 +26,29 @@ export const getExitCode = (code: number): number => {
 	return 1;
 };
 
+const OutputMode = {
+	Human: 'Human',
+	Json: 'Json',
+	JsonStream: 'JsonStream',
+} as const;
+
+const OutputPhase = {
+	Created: 'Created',
+	Redirected: 'Redirected',
+	Closed: 'Closed',
+} as const;
+
+const OutputResultPhase = {
+	Pending: 'Pending',
+	Emitted: 'Emitted',
+} as const;
+
 export class CommandOutput {
 	data: unknown = null;
-	streaming = false;
+	private mode: ValueOf<typeof OutputMode>;
+	private phase: ValueOf<typeof OutputPhase> = OutputPhase.Created;
+	private resultPhase: ValueOf<typeof OutputResultPhase> = OutputResultPhase.Pending;
+	private restore = noOp;
 	private readonly errors: string[] = [];
 	private readonly text: string[] = [];
 	private readonly write = process.stdout.write.bind(process.stdout);
@@ -29,23 +56,46 @@ export class CommandOutput {
 	readonly json: boolean;
 	constructor(json: boolean) {
 		this.json = json;
+		this.mode = json ? OutputMode.Json : OutputMode.Human;
+	}
+
+	get streaming() {
+		return this.mode === OutputMode.JsonStream;
+	}
+
+	startStreaming() {
+		if (this.json) this.mode = OutputMode.JsonStream;
+	}
+
+	close() {
+		if (this.phase === OutputPhase.Closed) return;
+		this.restore();
+		this.phase = OutputPhase.Closed;
 	}
 
 	readonly process = {
 		env: process.env,
 		exitCode: null as number | string | null,
 		stdout: { write: (text: string) => {
-			if (this.json) this.text.push(text);
+			if (this.json && !this.streaming) this.text.push(text);
 			else process.stdout.write(text);
 		} },
 		stderr: { write: (text: string) => {
 			this.errors.push(text);
-			if (!this.json) process.stderr.write(text);
+			if (!this.json || this.streaming) process.stderr.write(text);
 		} },
 	};
 
 	redirect() {
-		if (!this.json) return noOp;
+		if (this.phase !== OutputPhase.Created)
+			return () => {
+				this.close();
+			};
+		this.phase = OutputPhase.Redirected;
+		if (!this.json)
+			return () => {
+				this.close();
+			};
 		const stdout = process.stdout.write.bind(process.stdout);
 		const stderr = process.stderr.write.bind(process.stderr);
 		const redirect = (stream: 'stdout' | 'stderr') => new Proxy(stdout, { apply: (
@@ -58,7 +108,8 @@ export class CommandOutput {
 				type: 'output',
 				stream,
 				text: stripVTControlCharacters(String(args[0])),
-			}) + '\n', callback);
+			}) + '\n',
+			callback);
 		} });
 		process.stdout.write = redirect('stdout');
 		process.stderr.write = redirect('stderr');
@@ -69,20 +120,31 @@ export class CommandOutput {
 			stderr: process.stderr,
 			colorMode: false,
 		});
-		return () => {
+		this.restore = () => {
 			process.stdout.write = stdout;
 			process.stderr.write = stderr;
 			globalThis.console = originalConsole;
 		};
+		return () => {
+			this.close();
+		};
 	}
 
-	finish(code: number) {
+	emitResult(code: number) {
+		if (this.resultPhase === OutputResultPhase.Emitted) return;
+		this.resultPhase = OutputResultPhase.Emitted;
 		if (!this.json) return;
 		this.write(JSON.stringify({
 			schemaVersion: 1,
 			code,
-			data: this.data ?? (this.text.length ? { text: stripVTControlCharacters(this.text.join('')).trimEnd() } : null),
-			error: code ? stripVTControlCharacters(this.errors.join('')).trim() || 'Command failed.' : null,
+			data:
+					this.data
+					?? (this.text.length
+						? { text: stripVTControlCharacters(this.text.join('')).trimEnd() }
+						: null),
+			error: code
+				? stripVTControlCharacters(this.errors.join('')).trim() || 'Command failed.'
+				: null,
 		}) + '\n');
 	}
 }

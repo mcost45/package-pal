@@ -33,6 +33,10 @@ export const getPathInfo = ({
 	const outputBinDir = join(packageRootDir, 'bin');
 	const outputBinBasePath = join(outputBinDir, binName);
 	const outputBinPath = join(outputBinDir, binExecutableName);
+	/** @type {Record<string, string>} */
+	const versions = packageJson.optionalDependencies;
+	const expectedVersion = versions[`@package-pal/${targetPackage}`];
+	if (!expectedVersion) throw new Error(`No version found for binary package '${targetPackage}'.`);
 
 	/** @type {string | null} */
 	let targetBinPath = null;
@@ -67,5 +71,6 @@ export const getPathInfo = ({
 		targetBinPath,
 		baseVersion,
 		targetVersion,
+		expectedVersion,
 	};
 };

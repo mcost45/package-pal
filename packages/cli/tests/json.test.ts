@@ -10,7 +10,8 @@ import {
 import { integrationTestTimeoutMs } from './process.ts';
 
 const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
-	await Bun.write(join(root, 'ppal.config.ts'), `
+	await Bun.write(join(root, 'ppal.config.ts'),
+		`
 console.log('CONFIG_OUTPUT');
 console.dir({ config: 'CONFIG_DETAILS' });
 export default { adapter: 'package-json', packages: '*', logLevel: 'debug' };`);
@@ -22,7 +23,8 @@ export default { adapter: 'package-json', packages: '*', logLevel: 'debug' };`);
 });
 
 test.concurrent(
-	'Lists a structured package graph without mixing logs into JSON', () => withFixture(async (root) => {
+	'Lists a structured package graph without mixing logs into JSON',
+	() => withFixture(async (root) => {
 		const result = await runCli(root, ['list', '--json']);
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout)).toEqual({
@@ -48,7 +50,8 @@ test.concurrent(
 		});
 		expect(result.stderr).toContain('CONFIG_OUTPUT');
 		expect(result.stderr).toContain('CONFIG_DETAILS');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -87,7 +90,8 @@ test.concurrent.each([
 		}] },
 	},
 ])(
-	'Returns structured results for $args', ({
+	'Returns structured results for $args',
+	({
 		args, data,
 	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args]);
@@ -107,7 +111,8 @@ test.concurrent.each([
 			}[]; }; };
 			expect(data.packages.find(pkg => pkg.name === 'lib')?.version).toBe('1.0.1');
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -166,7 +171,8 @@ test.concurrent.each([
 		message: 'Command failed',
 	},
 ])(
-	'Reports exit $code for $args', ({
+	'Reports exit $code for $args',
+	({
 		args, code, message,
 	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args, '--json']);
@@ -179,11 +185,13 @@ test.concurrent.each([
 		expect(parsed.schemaVersion).toBe(1);
 		expect(parsed.code).toBe(code);
 		expect(parsed.error).toContain(message);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(['--help', '--version'])(
-	'Formats %s as JSON without loading the workspace', flag => withFixture(async (root) => {
+	'Formats %s as JSON without loading the workspace',
+	flag => withFixture(async (root) => {
 		const result = await runCli(root, ['--json', flag]);
 		expect(result.code).toBe(0);
 		const parsed = JSON.parse(result.stdout) as {
@@ -194,9 +202,11 @@ test.concurrent.each(['--help', '--version'])(
 		expect(parsed.code).toBe(0);
 		expect(parsed.error).toBeNull();
 		if (flag === '--help') expect(parsed.data.text).toContain('Use PackagePal');
-		else expect(parsed.data.text).toBe(assertDefined(Object.values(packageJson.optionalDependencies)[0]));
+		else
+			expect(parsed.data.text).toBe(assertDefined(Object.values(packageJson.optionalDependencies)[0]));
 		expect(result.stderr).toBe('');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -206,7 +216,8 @@ test.concurrent.each([
 	'no',
 	'f',
 ])(
-	'Preserves text output for --json=%s before and after the command', value => withFixture(async (root) => {
+	'Preserves text output for --json=%s before and after the command',
+	value => withFixture(async (root) => {
 		for (const args of [['list', '--json=' + value], ['--json=' + value, 'list']]) {
 			const result = await runCli(root, args);
 			expect(result.code).toBe(0);
@@ -214,27 +225,32 @@ test.concurrent.each([
 			expect(result.stdout).toContain('app@1.0.0');
 			expect(result.stdout).not.toContain('schemaVersion');
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(['off', '0'])(
-	'Preserves text output for --json=%s with root integrations', value => withFixture(async (root) => {
+	'Preserves text output for --json=%s with root integrations',
+	value => withFixture(async (root) => {
 		const result = await runCli(root, ['--json=' + value, '--version']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe(assertDefined(Object.values(packageJson.optionalDependencies)[0]));
 		expect(result.stderr).toBe('');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(['yes', '1'])(
-	'Produces structured output for --json=%s', value => withFixture(async (root) => {
+	'Produces structured output for --json=%s',
+	value => withFixture(async (root) => {
 		const result = await runCli(root, ['list', '--json=' + value]);
 		expect(result.code).toBe(0);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({
 			code: 0,
 			data: { packages: [{ name: 'lib' }, { name: 'app' }] },
 		});
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -255,11 +271,13 @@ test.concurrent.each([
 		code: 1,
 	},
 ])(
-	'Preserves hook exit $code in text and JSON output', ({
+	'Preserves hook exit $code in text and JSON output',
+	({
 		hook, code,
 	}) => withFixture(async (root) => {
 		for (const json of [false, true]) {
-			await Bun.write(join(root, 'ppal.config.ts'), `export default {
+			await Bun.write(join(root, 'ppal.config.ts'),
+				`export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
   bump: { hooks: { onPackagesReady: ${hook} } },
 };`);
@@ -272,7 +290,8 @@ test.concurrent.each([
 			expect(result.code).toBe(code);
 			if (json) expect(JSON.parse(result.stdout) as unknown).toMatchObject({ code });
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -281,7 +300,8 @@ test.concurrent.each([
 	137,
 	143,
 ])(
-	'Preserves subprocess exit %s in JSON and process status', code => withFixture(async (root) => {
+	'Preserves subprocess exit %s in JSON and process status',
+	code => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'for-each',
 			'--json',
@@ -289,7 +309,8 @@ test.concurrent.each([
 		]);
 		expect(result.code).toBe(code);
 		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ code });
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -297,16 +318,22 @@ test.concurrent.each([
 	'property',
 	'central-source',
 ])(
-	'Reports dependency updates stored in an MSBuild %s file', location => withFixture(async (root) => {
-		await Bun.write(join(root, 'ppal.config.ts'), `export default {
+	'Reports dependency updates stored in an MSBuild %s file',
+	location => withFixture(async (root) => {
+		await Bun.write(join(root, 'ppal.config.ts'),
+			`export default {
   adapter: 'msbuild', packages: '**/*.csproj', logLevel: 'silent',
 };`);
 		const central = location !== 'property';
 		const backingPath = join(root, central ? 'Directory.Packages.props' : 'Versions.props');
-		await Bun.write(backingPath, central
-			? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
-			: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
-		await Bun.write(join(root, 'lib/Lib.csproj'), location === 'central-source' ? '<Project/>' : '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
+		await Bun.write(backingPath,
+			central
+				? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
+				: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
+		await Bun.write(join(root, 'lib/Lib.csproj'),
+			location === 'central-source'
+				? '<Project/>'
+				: '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
 		const appPath = join(root, 'app/App.csproj');
 		const appContent = `<Project><PropertyGroup><Version>2.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${location === 'property' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`;
 		await Bun.write(appPath, appContent);
@@ -341,11 +368,13 @@ test.concurrent.each([
 		] } });
 		expect(await Bun.file(appPath).text()).toBe(appContent);
 		expect(await Bun.file(backingPath).text()).toContain(central ? 'Version="2.0.0"' : '<LibVersion>2.0.0</LibVersion>');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Excludes unchanged dependents from bump results', () => withFixture(async (root) => {
+	'Excludes unchanged dependents from bump results',
+	() => withFixture(async (root) => {
 		await writePackage(
 			root, 'app', '1.0.0', { lib: '^1.0.0' },
 		);
@@ -361,11 +390,13 @@ test.concurrent(
 			previousVersion: '1.0.0',
 			version: '1.0.1',
 		}] } });
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Reports source and cascaded version changes', () => withFixture(async (root) => {
+	'Reports source and cascaded version changes',
+	() => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'bump',
 			'--json',
@@ -384,11 +415,13 @@ test.concurrent(
 			previousVersion: '1.0.0',
 			version: '1.1.0',
 		}] } });
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([false, true])(
-	'Reports cycles with --error=%s', error => withFixture(async (root) => {
+	'Reports cycles with --error=%s',
+	error => withFixture(async (root) => {
 		await writePackage(
 			root, 'lib', '1.0.0', { app: '*' },
 		);
@@ -406,12 +439,15 @@ test.concurrent.each([false, true])(
 				'app',
 			]] },
 		});
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Streams watch output as JSON across file changes', () => withFixture(async (root) => {
-		await Bun.write(join(root, 'ppal.config.ts'), `export default {
+	'Streams watch output as JSON across file changes',
+	() => withFixture(async (root) => {
+		await Bun.write(join(root, 'ppal.config.ts'),
+			`export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
   watch: { debounceMs: 20, hooks: {
     onPackagesReady: props => console.log(props.totalChanges.size ? 'WATCH_CHANGED' : 'WATCH_READY'),
@@ -426,7 +462,9 @@ test.concurrent(
 			await cli.stop();
 		}
 		const { stdout } = await cli.waitForExit();
-		const events = stdout.trim().split('\n')
+		const events = stdout
+			.trim()
+			.split('\n')
 			.map(line => JSON.parse(line) as unknown);
 		expect(events).toContainEqual({
 			schemaVersion: 1,
@@ -440,11 +478,68 @@ test.concurrent(
 			stream: 'stdout',
 			text: 'WATCH_CHANGED\n',
 		});
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
+);
+
+test.concurrent.each([
+	{
+		hookName: 'onInit',
+		hook: '() => "exit 7"',
+		code: 7,
+		message: 'Watch initialization failed.',
+	},
+	{
+		hookName: 'onInit',
+		hook: 'async () => { throw new Error("INIT_FAILED"); }',
+		code: 1,
+		message: 'INIT_FAILED',
+	},
+	{
+		hookName: 'onPackagesReady',
+		hook: '() => "exit 7"',
+		code: 7,
+		message: 'Watch hook \'packages ready\' failed.',
+	},
+	{
+		hookName: 'onPackagesReady',
+		hook: 'async () => { throw new Error("READY_FAILED"); }',
+		code: 1,
+		message: 'READY_FAILED',
+	},
+])(
+	'Reports watch startup failure as a JSON result (hook=$hookName, exit=$code)',
+	({
+		hookName, hook, code, message,
+	}) => withFixture(async (root) => {
+		await Bun.write(join(root, 'ppal.config.ts'),
+			`export default {
+  adapter: 'package-json', packages: '*', logLevel: 'silent',
+  watch: { hooks: { ${hookName}: ${hook} } },
+};`);
+		const result = await runCli(root, ['watch', '--json']);
+		expect(result.code).toBe(code);
+		const events = result.stdout
+			.trim()
+			.split('\n')
+			.map(line => JSON.parse(line) as {
+				code?: number;
+				error?: string;
+			});
+		const failure = events.find(event => event.code !== undefined);
+		expect(failure).toMatchObject({
+			schemaVersion: 1,
+			code,
+			data: null,
+		});
+		expect(failure?.error).toContain(message);
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Accepts --json before the command and preserves package filtering', () => withFixture(async (root) => {
+	'Accepts --json before the command and preserves package filtering',
+	() => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'--json',
 			'ls',
@@ -462,5 +557,6 @@ test.concurrent(
 				dependents: ['app'],
 			}],
 		} });
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );

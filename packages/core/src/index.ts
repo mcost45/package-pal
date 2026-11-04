@@ -24,11 +24,13 @@ export type * from './lib/graph/types/package-order.ts';
 export type * from './lib/package/types/package-data.ts';
 export * from './lib/package/types/package-adapter.ts';
 export * from './lib/package/types/package-file-editor.ts';
+export * from './lib/package/types/bump-execution-error.ts';
 export { scanPackagePaths } from './lib/package/functions/scan-package-paths.ts';
 export { dfsTraverseGraph } from './lib/graph/functions/dfs-traverse-graph.ts';
 export { getPackageExecutionGroups } from './lib/graph/functions/get-package-execution-groups.ts';
 export { SubprocessError } from './lib/process/types/subprocess-error.ts';
 
 export type * from './lib/watch/types/package-changes.ts';
+export * from './lib/watch/types/watch-handle.ts';
 
 export * from './lib/api.ts';

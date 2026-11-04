@@ -1,4 +1,6 @@
 export interface PackageData {
+	/** Adapter-owned, structured-cloneable edit metadata belonging to this scan result. */
+	adapterData?: unknown;
 	rawContent: string;
 	name: string;
 	path: string;

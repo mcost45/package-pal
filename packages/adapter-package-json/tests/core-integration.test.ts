@@ -7,6 +7,8 @@ import {
 import type { Config } from '@package-pal/core';
 import {
 	bumpPackageVersion,
+	BumpExecutionError,
+	BumpPhase,
 	getPackageGraphs,
 	readPackageData,
 	readPackagePalConfig,
@@ -45,10 +47,12 @@ JSON.stringify({
 
 const load = async (options: Config = {}) => {
 	const path = join(root, 'ppal.config.ts');
-	await Bun.write(path, 'export default ' + JSON.stringify({
-		logLevel: 'silent',
-		packages: options.packages ?? '*',
-	}));
+	await Bun.write(path,
+		'export default '
+		+ JSON.stringify({
+			logLevel: 'silent',
+			packages: options.packages ?? '*',
+		}));
 	const { config: loaded } = await readPackagePalConfig({ overrideConfigPath: path });
 	// Each caller owns its hook configuration; do not mutate shared loaded defaults.
 	const config = {
@@ -286,6 +290,39 @@ test('Makes each bumped group available to hooks before changing the next group'
 			name: 'B',
 			version: '2.0.1',
 		}],
+	}]);
+});
+
+test('Reports partial cascade progress when a hook fails and leaves later groups untouched', async () => {
+	await writePackage(
+		'A', 'A', '1.0.0',
+	);
+	await writePackage(
+		'B', 'B', '2.0.0', { A: '^1.0.0' },
+	);
+	const options = await load();
+	const cause = new Error('hook failed');
+	options.config.bump.hooks.onProcessPackage = () => {
+		throw cause;
+	};
+	const failure: unknown = await bumpPackageVersion({
+		...options,
+		packageName: 'A',
+		type: 'minor',
+		cascade: 'patch',
+	}).catch((error: unknown) => error);
+	expect(failure).toBeInstanceOf(BumpExecutionError);
+	if (!(failure instanceof BumpExecutionError))
+		throw new Error('Expected an observable bump execution error');
+	expect(failure.phase).toBe(BumpPhase.PackageHooks);
+	expect(failure.cause).toBe(cause);
+	expect(failure.changedPackages.map(pkg => pkg.name)).toEqual(['A']);
+	expect(await readVersions()).toEqual([{
+		name: 'A',
+		version: '1.1.0',
+	}, {
+		name: 'B',
+		version: '2.0.0',
 	}]);
 });
 

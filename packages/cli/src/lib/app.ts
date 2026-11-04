@@ -72,7 +72,8 @@ const app: Application<CliContext> = buildApplication(
 
 const parseJsonFlag = (flag: string) => {
 	if (flag === '--json') return true;
-	if (flag === '--json=') throw new InvalidArgumentError('Invalid value for --json. Expected true or false.');
+	if (flag === '--json=')
+		throw new InvalidArgumentError('Invalid value for --json. Expected true or false.');
 	return looseBooleanParser(flag.slice('--json='.length));
 };
 
@@ -94,20 +95,22 @@ export const init = async () => {
 	try {
 		// Let Stricli validate shared boolean flags even when they precede the route.
 		const leading: string[] = [];
-		while (args[0] && /^--(?:json|dry-run)(?:=|$)/.test(args[0])) leading.push(assertDefined(args.shift()));
+		while (args[0] && /^--(?:json|dry-run)(?:=|$)/.test(args[0]))
+			leading.push(assertDefined(args.shift()));
 		if (args[0] && !args[0].startsWith('-')) args.splice(
 			1, 0, ...leading,
 		);
-		else for (const flag of leading) {
-			if (flag === '--dry-run' || flag.startsWith('--dry-run=')) {
-				throw new InvalidArgumentError('--dry-run requires a bump or for-each command.');
+		else
+			for (const flag of leading) {
+				if (flag === '--dry-run' || flag.startsWith('--dry-run=')) {
+					throw new InvalidArgumentError('--dry-run requires a bump or for-each command.');
+				}
+				try {
+					parseJsonFlag(flag);
+				} catch {
+					throw new InvalidArgumentError('Invalid value for --json. Expected true or false.');
+				}
 			}
-			try {
-				parseJsonFlag(flag);
-			} catch {
-				throw new InvalidArgumentError('Invalid value for --json. Expected true or false.');
-			}
-		}
 		await run(
 			app, args, {
 				process: output.process,
@@ -122,7 +125,7 @@ export const init = async () => {
 	const processCode = Number(process.exitCode ?? 0);
 	const code = getExitCode(processCode !== 0 ? processCode : Number(output.process.exitCode ?? 0));
 	process.exitCode = code;
-	output.finish(code);
+	output.emitResult(code);
 	// Watchers continue writing events until the process is stopped.
 	if (!output.streaming || code) restore();
 };

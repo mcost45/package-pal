@@ -1,5 +1,10 @@
 import { identity } from '@package-pal/util';
 
+const WriterPhase = {
+	Open: 'Open',
+	Ended: 'Ended',
+} as const;
+
 /**
  * Creates a writer that buffers input chunks and writes them line-by-line, prepending a prefix to each line.
  */
@@ -9,14 +14,19 @@ export const getLineBufferedWriter = (
 	write: (chunk: string) => void = process.stdout.write.bind(process.stdout),
 ) => {
 	let buffer = '';
+	const state: { phase: typeof WriterPhase.Open | typeof WriterPhase.Ended } = { phase: WriterPhase.Open };
+	const flush = () => {
+		if (!buffer) return;
+		write(`${prefix}${style(buffer)}\n`);
+		buffer = '';
+	};
 
 	return {
 		write: (chunk: string | null) => {
+			if (state.phase === WriterPhase.Ended)
+				throw new Error('Cannot write after the line writer has ended.');
 			if (chunk === null) {
-				if (buffer.length > 0) {
-					write(`${prefix}${style(buffer)}\n`);
-					buffer = '';
-				}
+				flush();
 				return;
 			}
 
@@ -42,8 +52,11 @@ export const getLineBufferedWriter = (
 			// Keep only the remaining partial line in the buffer
 			buffer = buffer.slice(start);
 		},
-		flush() {
-			this.write(null);
+		flush,
+		end() {
+			if (state.phase === WriterPhase.Ended) return;
+			flush();
+			state.phase = WriterPhase.Ended;
 		},
 	};
 };

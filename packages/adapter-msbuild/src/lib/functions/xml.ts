@@ -1,4 +1,11 @@
+import type { ValueOf } from '@package-pal/util';
 import { XML } from 'bun';
+
+const XmlQuote = {
+	None: '',
+	Single: '\'',
+	Double: '"',
+} as const;
 
 export const parseProject = (input: string | Uint8Array): XML.Node => {
 	const root = XML.parse(input, { compact: false });
@@ -31,15 +38,15 @@ export const decodeXml = (bytes: Uint8Array): string => {
 			);
 	const encoding = /^\s*<\?xml\s[^?]*\bencoding\s*=\s*["']([^"']+)/.exec(declaration)?.[1]?.toLowerCase();
 	if (encoding === 'iso-8859-1') return data.toString('latin1');
-	if (encoding && encoding !== 'utf-8' && encoding !== 'utf8') throw new SyntaxError(`Unsupported XML encoding '${encoding}'.`);
+	if (encoding && encoding !== 'utf-8' && encoding !== 'utf8')
+		throw new SyntaxError(`Unsupported XML encoding '${encoding}'.`);
 	return new TextDecoder('utf-8', {
 		fatal: true,
 		ignoreBOM: true,
 	}).decode(data);
 };
 
-export const elements = (node: XML.Node): XML.Node[] => node.children
-	.filter((child): child is XML.Node => typeof child === 'object' && 'name' in child);
+export const elements = (node: XML.Node): XML.Node[] => node.children.filter((child): child is XML.Node => typeof child === 'object' && 'name' in child);
 
 export function* walkElements(root: XML.Node): Generator<XML.Node> {
 	const stack = [root];
@@ -59,20 +66,22 @@ export const attribute = (node: XML.Node, name: string): string | undefined => {
 };
 
 export const elementText = (node: XML.Node | undefined): string | undefined => {
-	const value = node?.children.filter(child => typeof child === 'string').join('')
+	const value = node?.children
+		.filter(child => typeof child === 'string')
+		.join('')
 		.trim();
 	return value === '' ? undefined : value;
 };
 
-export const propertyGroups = (root: XML.Node): XML.Node[] => elements(root)
-	.filter(node => node.name.toLowerCase() === 'propertygroup');
+export const propertyGroups = (root: XML.Node): XML.Node[] => elements(root).filter(node => node.name.toLowerCase() === 'propertygroup');
 
 export const properties = (root: XML.Node): XML.Node[] => propertyGroups(root).flatMap(elements);
 
 export const appendElement = (parent: XML.Node, child: XML.Node): void => {
 	const indent = parent.children.find(value => typeof value === 'string' && /^\s*\n[\t ]*$/.test(value));
 	const last = parent.children.at(-1);
-	const index = typeof last === 'string' && /^\s+$/.test(last) ? parent.children.length - 1 : parent.children.length;
+	const index
+		= typeof last === 'string' && /^\s+$/.test(last) ? parent.children.length - 1 : parent.children.length;
 	parent.children.splice(
 		index, 0, ...(typeof indent === 'string' ? [indent, child] : [child]),
 	);
@@ -96,11 +105,11 @@ const rootOffset = (raw: string): number => {
 		}
 		if (!raw.startsWith('<!DOCTYPE', offset)) return offset;
 		let subset = 0;
-		let quote = '';
+		let quote: ValueOf<typeof XmlQuote> = XmlQuote.None;
 		for (offset += 9; offset < raw.length; offset++) {
 			const char = raw[offset];
 			if (quote) {
-				if (char === quote) quote = '';
+				if (char === quote) quote = XmlQuote.None;
 				continue;
 			}
 			if (raw.startsWith('<!--', offset)) {
@@ -116,8 +125,8 @@ const rootOffset = (raw: string): number => {
 				break;
 			}
 			switch (char) {
-				case '"':
-				case '\'':
+				case XmlQuote.Double:
+				case XmlQuote.Single:
 					quote = char;
 					break;
 				case '[':
@@ -151,6 +160,8 @@ export const editXml = (raw: string, edit: (root: XML.Node) => boolean): string 
 	if (end === start) throw new Error('Could not locate the XML document element.');
 	const serialized = XML.stringify(root);
 	const content = raw.includes('\r\n') ? serialized.replace(/\n/g, '\r\n') : serialized;
-	const prefix = raw.slice(0, start).replace(/^(\uFEFF?<\?xml\s[^?]*\bencoding\s*=\s*)(["'])[^"']*\2/, '$1$2utf-8$2');
+	const prefix = raw
+		.slice(0, start)
+		.replace(/^(\uFEFF?<\?xml\s[^?]*\bencoding\s*=\s*)(["'])[^"']*\2/, '$1$2utf-8$2');
 	return prefix + content + raw.slice(end);
 };

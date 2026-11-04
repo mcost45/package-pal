@@ -5,6 +5,7 @@ import {
 } from 'process';
 import { Shell } from '../../types/shell.ts';
 
+// Shell detection is a process-scoped snapshot. Command-specific flags are parsed separately.
 let cachedShell: Shell | null = null;
 
 const cacheShell = (shell: Shell) => {

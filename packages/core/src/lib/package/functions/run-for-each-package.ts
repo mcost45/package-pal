@@ -20,39 +20,48 @@ export const runForEachPackage = async (
 	concurrency?: number,
 ) => {
 	const controller = new AbortController();
+	const isCancelled = () => controller.signal.aborted;
 	const processPackageOrder = getPackageExecutionGroups(packageOrder, topological);
 
 	for (const group of processPackageOrder) {
-		await runAsync(group.map(packageName => async () => {
-			const packageNode = assertDefined(packageGraphs.dependencies.get(packageName));
-			const processPackageProps = {
-				name: packageName,
-				dir: packageNode.packageData.dir,
-			};
-			const processPackageCwd = dirname(packageNode.packageData.path);
+		await runAsync(
+			group.map(packageName => async () => {
+				try {
+					if (isCancelled()) return;
+					const packageNode = assertDefined(packageGraphs.dependencies.get(packageName));
+					const processPackageProps = {
+						name: packageName,
+						dir: packageNode.packageData.dir,
+					};
+					const processPackageCwd = dirname(packageNode.packageData.path);
 
-			const shellCommand = await getCommand(processPackageProps);
-			if (!shellCommand) {
-				return;
-			}
+					const shellCommand = await getCommand(processPackageProps);
+					if (!shellCommand || isCancelled()) {
+						return;
+					}
 
-			const result = await runSubprocess({
-				debugName: `run for ${packageName}`,
-				shellCommand: shellCommand,
-				cwd: processPackageCwd,
-				env: {
-					PP_PACKAGE_NAME: packageName,
-					PP_PACKAGE_DIR: processPackageProps.dir,
-				},
-				signal: controller.signal,
-				logger,
-			});
+					const result = await runSubprocess({
+						debugName: `run for ${packageName}`,
+						shellCommand: shellCommand,
+						cwd: processPackageCwd,
+						env: {
+							PP_PACKAGE_NAME: packageName,
+							PP_PACKAGE_DIR: processPackageProps.dir,
+						},
+						signal: controller.signal,
+						logger,
+					});
 
-			if (result.state === ExitState.Errored) {
-				controller.abort();
-				throw new SubprocessError('Command failed.', result.exitCode);
-			}
-		}),
-		concurrency);
+					if (result.state === ExitState.Errored) {
+						throw new SubprocessError('Command failed.', result.exitCode);
+					}
+				} catch (error) {
+					controller.abort();
+					throw error;
+				}
+			}),
+			concurrency,
+			controller.signal,
+		);
 	}
 };

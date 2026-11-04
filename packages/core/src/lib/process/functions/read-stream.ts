@@ -8,12 +8,12 @@ export const readStream = async (stream: ReadableStream<Uint8Array>, use: (chunk
 			use(decoder.decode(result.value, { stream: true }));
 			result = await reader.read();
 		}
+		const flush = decoder.decode();
+		if (flush) use(flush);
+	} catch (error) {
+		await reader.cancel(error).catch(() => undefined);
+		throw error;
 	} finally {
 		reader.releaseLock();
-	}
-
-	const flush = decoder.decode();
-	if (flush) {
-		use(flush);
 	}
 };

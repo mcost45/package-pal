@@ -1,12 +1,15 @@
 import { identity } from '@package-pal/util';
 import { Shell } from '../../types/shell.ts';
+import type { TextProcessor } from '../types/text-processor.ts';
 import { getShell } from './get-shell.ts';
-import { parsePsShellFlags } from './parse-ps-shell-flags.ts';
+import {
+	parsePsShellFlags, PowerShellCommandType,
+} from './parse-ps-shell-flags.ts';
 import { createClixmlStripper } from './strip-clixml.ts';
 
 export interface ShellCommands {
 	commands: string[];
-	stderrProcessor: (chunk: string) => string;
+	stderrProcessor: TextProcessor;
 }
 
 export const getCommandsForShell = (shellCommand: string): ShellCommands => {
@@ -20,18 +23,26 @@ export const getCommandsForShell = (shellCommand: string): ShellCommands => {
 					'/c',
 					shellCommand,
 				],
-				stderrProcessor: identity,
+				stderrProcessor: {
+					push: identity,
+					end: () => '',
+				},
 			};
 
 		case Shell.pwsh:
 		case Shell.powershell:
 			const {
-				flags, command, isPreEncoded,
+				flags, command, type,
 			} = parsePsShellFlags(shellCommand);
 
-			if (isPreEncoded) {
+			if (type === PowerShellCommandType.Encoded) {
 				return {
-					commands: [shell, ...flags],
+					commands: [
+						shell,
+						...flags,
+						'-EncodedCommand',
+						command,
+					],
 					stderrProcessor: createClixmlStripper(),
 				};
 			}
@@ -53,7 +64,10 @@ export const getCommandsForShell = (shellCommand: string): ShellCommands => {
 					'-c',
 					shellCommand,
 				],
-				stderrProcessor: identity,
+				stderrProcessor: {
+					push: identity,
+					end: () => '',
+				},
 			};
 	}
 };

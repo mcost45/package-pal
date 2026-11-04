@@ -41,3 +41,12 @@ test('Resetting a matcher discards prior matches and buffered partial output', (
 	matcher.push('READY');
 	expect(matcher.matched()).toBe('READY');
 });
+
+test('Matches remain latched until reset, including after unrelated output', () => {
+	const matcher = getStringMatcher('READY');
+	matcher.push('READY').push('unrelated output that exceeds the rolling buffer')
+		.push('more unrelated output');
+	expect(matcher.matched()).toBe('READY');
+	matcher.reset().push('unrelated');
+	expect(matcher.matched()).toBeUndefined();
+});

@@ -8,7 +8,7 @@ try {
 	} = getPlatformInfo();
 
 	const {
-		outputBinDir, binExecutableName, outputBinBasePath, outputBinPath, targetBinPath, targetVersion,
+		outputBinDir, binExecutableName, outputBinPath, targetBinPath, expectedVersion,
 	} = getPathInfo({
 		platform,
 		targetPackage,
@@ -18,10 +18,9 @@ try {
 		platform,
 		binExecutableName,
 		targetPackage,
-		targetVersion,
+		expectedVersion,
 		targetBinPath,
 		outputBinDir,
-		outputBinBasePath,
 		outputBinPath,
 	});
 } catch (e) {

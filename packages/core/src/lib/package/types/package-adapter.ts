@@ -39,28 +39,20 @@ export abstract class PackageAdapter {
 	 * Scans and parses all package manifests within the specified patterns.
 	 * Each adapter chooses the most optimized way to scan and yield packages.
 	 */
-	abstract scanPackages(
-		patterns: string[],
-		logger: Logger,
-		cwd?: string,
-	): AsyncIterable<PackageData>;
+	abstract scanPackages(patterns: string[], logger: Logger, cwd?: string): AsyncIterable<PackageData>;
 
 	/**
 	 * Validates planned own-version updates before any version or dependency edits.
 	 * Adapters with shared version storage can reject conflicting targets here.
 	 */
-	validateBumpPlan(_bumps: readonly BumpPackage[]): void {
+	validateBumpPlan(_bumps: readonly BumpPackage[], _packages: readonly PackageData[]): void {
 		// Independently stored package versions have no shared-target constraints.
 	}
 
 	/**
 	 * Bumps a package's own version in its manifest.
 	 */
-	abstract bumpOwnVersion(
-		packageData: PackageData,
-		newVersion: string,
-		logger: Logger,
-	): Promise<void>;
+	abstract bumpOwnVersion(packageData: PackageData, newVersion: string, logger: Logger): Promise<void>;
 
 	/**
 	 * Updates a dependent package's manifest to point to the new dependency version.

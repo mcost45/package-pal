@@ -24,6 +24,37 @@ describe('Property-backed versions', () => {
 		removeWorkspace(tempDir);
 	});
 
+	test.each([false, true])('Retains package edit metadata across independent scans (concurrent=%s)',
+		async (concurrent) => {
+			const adapter = new MsbuildAdapter();
+			const project = join(tempDir, 'a/A/A.csproj');
+			const props = join(tempDir, 'a/Directory.Build.props');
+			await Bun.write(project,
+				'<Project><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
+			await Bun.write(props,
+				'<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
+			await Bun.write(join(tempDir, 'b/B/B.csproj'),
+				'<Project><PropertyGroup><Version>3.0.0</Version></PropertyGroup></Project>');
+			const first = Array.fromAsync(adapter.scanPackages(
+				['a/A/A.csproj'], undefined, tempDir,
+			));
+			const packages = concurrent
+				? (
+						await Promise.all([first, Array.fromAsync(adapter.scanPackages(
+							['b/B/B.csproj'], undefined, tempDir,
+						))])
+					)[0]
+				: await first;
+			if (!concurrent)
+				await Array.fromAsync(adapter.scanPackages(
+					['b/B/B.csproj'], undefined, tempDir,
+				));
+			const pkg = assertDefined(packages[0]);
+			await adapter.bumpOwnVersion(pkg, '2.0.0');
+			expect(await Bun.file(props).text()).toContain('<LibVersion>2.0.0</LibVersion>');
+			expect(await Bun.file(project).text()).toContain('<Version>$(LibVersion)</Version>');
+		});
+
 	test.each([
 		'<Version>1.0.0</Version>',
 		'<VersionPrefix>1.0.0</VersionPrefix>',

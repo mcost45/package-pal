@@ -9,6 +9,13 @@ export interface DfsTraverseGraphPathsOptions {
 	 */
 	useGlobalVisited?: boolean; }
 
+interface DfsPathFrame {
+	node: string;
+	path: string[];
+	/** Ancestors on this branch, distinct from globally expanded nodes. */
+	localVisited: Set<string>;
+}
+
 export const dfsTraverseGraphPaths = function* (
 	graph: PackageGraph,
 	traverseFromPackages: string | string[],
@@ -19,11 +26,7 @@ export const dfsTraverseGraphPaths = function* (
 	const startPackages = Array.isArray(traverseFromPackages) ? traverseFromPackages : [traverseFromPackages];
 
 	for (const start of startPackages) {
-		const stack: {
-			node: string;
-			path: string[];
-			localVisited: Set<string>;
-		}[] = [{
+		const stack: DfsPathFrame[] = [{
 			node: start,
 			path: [],
 			localVisited: new Set(),

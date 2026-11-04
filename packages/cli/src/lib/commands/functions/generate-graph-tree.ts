@@ -10,6 +10,14 @@ interface GenerateGraphTreeOptions {
 	useColor?: boolean | undefined;
 }
 
+interface TreeFrame {
+	name: string;
+	prefix: string;
+	isLast: boolean;
+	seenInPath: Set<string>;
+	isRoot: boolean;
+}
+
 export function generateGraphTree({
 	packageGraphs,
 	comparePackages,
@@ -36,13 +44,9 @@ export function generateGraphTree({
 	const lines: string[] = [];
 	const globalVisited = new Set<string>();
 
-	const printNode = (
-		name: string,
-		prefix: string,
-		isLast: boolean,
-		seenInPath: Set<string>,
-		isRoot: boolean,
-	) => {
+	const printNode = ({
+		name, prefix, isLast, seenInPath, isRoot,
+	}: TreeFrame) => {
 		const node = graph.get(name);
 		const version = node?.packageData.version;
 
@@ -91,9 +95,13 @@ export function generateGraphTree({
 				continue;
 			}
 			const isChildLast = i === childNames.length - 1;
-			printNode(
-				childName, nextPrefix, isChildLast, nextSeenInPath, false,
-			);
+			printNode({
+				name: childName,
+				prefix: nextPrefix,
+				isLast: isChildLast,
+				seenInPath: nextSeenInPath,
+				isRoot: false,
+			});
 		}
 	};
 
@@ -102,9 +110,13 @@ export function generateGraphTree({
 		if (!graph.has(packageName)) {
 			throw new Error(`Package "${packageName}" not found in the workspace.`);
 		}
-		printNode(
-			packageName, '', true, new Set(), true,
-		);
+		printNode({
+			name: packageName,
+			prefix: '',
+			isLast: true,
+			seenInPath: new Set(),
+			isRoot: true,
+		});
 		return lines.join('\n');
 	}
 	// Print entire graph
@@ -129,13 +141,18 @@ export function generateGraphTree({
 			lines.push(''); // spacing between separate trees
 		}
 		first = false;
-		printNode(
-			root, '', true, new Set(), true,
-		);
+		printNode({
+			name: root,
+			prefix: '',
+			isLast: true,
+			seenInPath: new Set(),
+			isRoot: true,
+		});
 	}
 
 	// Print any leftover unvisited nodes (e.g. cycles disconnected from roots)
-	const leftovers = Array.from(graph.keys()).filter(name => !globalVisited.has(name))
+	const leftovers = Array.from(graph.keys())
+		.filter(name => !globalVisited.has(name))
 		.sort(comparePackages);
 
 	for (const leftover of leftovers) {
@@ -147,9 +164,13 @@ export function generateGraphTree({
 			lines.push('');
 		}
 		first = false;
-		printNode(
-			leftover, '', true, new Set(), true,
-		);
+		printNode({
+			name: leftover,
+			prefix: '',
+			isLast: true,
+			seenInPath: new Set(),
+			isRoot: true,
+		});
 	}
 
 	return lines.join('\n');

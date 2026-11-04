@@ -7,7 +7,7 @@ import {
 	PackageAdapter, scanPackagePaths,
 } from '@package-pal/core';
 import {
-	normalisePath, runAsync,
+	normalisePath, runAsync, KeyedTaskQueue,
 } from '@package-pal/util';
 import type { XML } from 'bun';
 import { analyzeCpmFile } from './functions/analyze-cpm-file.ts';
@@ -15,12 +15,16 @@ import { bumpMsbuildReferenceVersion } from './functions/bump-msbuild-reference-
 import { bumpMsbuildVersion } from './functions/bump-msbuild-version.ts';
 import { findCpmFile } from './functions/find-cpm-file.ts';
 import { findAndParsePropertyFilesUpward } from './functions/find-property-files.ts';
+import { parseMsbuild } from './functions/parse-msbuild.ts';
 import { parseSln } from './functions/parse-sln.ts';
 import { processAndYieldProjects } from './functions/process-and-yield-projects.ts';
 import { updateMsbuildProperty } from './functions/update-msbuild-property.ts';
 import {
 	attribute, parseProject, decodeXml, elementText, elements, walkElements,
 } from './functions/xml.ts';
+import {
+	getMsbuildMetadata, MsbuildScanContext,
+} from './types/msbuild-scan-context.ts';
 import { PackageVersionSourceType } from './types/package-version-source-type.ts';
 
 const propertyDiscoveryConcurrency = 16;
@@ -29,7 +33,10 @@ const extractReferenceVersion = (root: XML.Node, packageName: string): string | 
 	for (const node of walkElements(root)) {
 		if (!['packagereference', 'packageversion'].includes(node.name.toLowerCase())) continue;
 		if (attribute(node, 'Include') === packageName || attribute(node, 'Update') === packageName) {
-			return attribute(node, 'Version') ?? elementText(elements(node).find(child => child.name.toLowerCase() === 'version'));
+			return (
+				attribute(node, 'Version')
+				?? elementText(elements(node).find(child => child.name.toLowerCase() === 'version'))
+			);
 		}
 	}
 	return undefined;
@@ -44,35 +51,11 @@ export class MsbuildAdapter extends PackageAdapter {
 		'**/*.*proj',
 	];
 
-	private fileMutexes = new Map<string, Promise<void>>();
-
-	// Scoped Property Engine Caches
-	private projectPropertyMaps = new Map<string, Map<string, {
-		value: string;
-		filePath: string;
-	}>>();
-
-	private packageVersionProperties = new Map<string, {
-		type: PackageVersionSourceType;
-		name: string;
-		filePath: string;
-	}>();
-
-	private directoryPropertyFilesCache = new Map<string, Promise<string[]>>();
-	private propertyFileCache = new Map<string, Promise<Map<string, string>>>();
-	private cpmCache = new Map<string, Map<string, string>>();
-
-	private cpmPathCache = new Map<string, string | null>();
-	private dependencyVersionChanges = new Map<string, Map<string, string>>();
+	private readonly fileMutexes = new KeyedTaskQueue<string>();
+	private readonly dependencyVersionChanges = new Map<string, Map<string, string>>();
 
 	override createPreview(editor: PackageFileEditor): MsbuildAdapter {
-		const preview = new MsbuildAdapter(editor);
-		// Only edit-time caches are needed. Mutable values must be isolated.
-		preview.projectPropertyMaps = structuredClone(this.projectPropertyMaps);
-		preview.packageVersionProperties = new Map(this.packageVersionProperties);
-		preview.cpmPathCache = new Map(this.cpmPathCache);
-		preview.dependencyVersionChanges = structuredClone(this.dependencyVersionChanges);
-		return preview;
+		return new MsbuildAdapter(editor);
 	}
 
 	async detect(cwd: string): Promise<boolean> {
@@ -102,17 +85,7 @@ export class MsbuildAdapter extends PackageAdapter {
 	async* scanPackages(
 		patterns: string[], logger?: Logger, cwd?: string,
 	): AsyncIterable<PackageData> {
-		const pathToName = new Map<string, string>();
-		const yieldedPaths = new Set<string>();
-
-		// Clear caches for a fresh, consistent scanning cycle
-		this.projectPropertyMaps.clear();
-		this.packageVersionProperties.clear();
-		this.directoryPropertyFilesCache.clear();
-		this.propertyFileCache.clear();
-		this.cpmCache.clear();
-		this.cpmPathCache.clear();
-		this.dependencyVersionChanges.clear();
+		const context = new MsbuildScanContext();
 
 		const discoveredPaths: string[] = [];
 		for await (const path of scanPackagePaths(patterns, cwd)) {
@@ -126,13 +99,19 @@ export class MsbuildAdapter extends PackageAdapter {
 			const cached = projectPropertyPromises.get(normalisedPath);
 			if (cached) return cached;
 
-			const propertyMap = new Map<string, {
-				value: string;
-				filePath: string;
-			}>();
-			this.projectPropertyMaps.set(normalisedPath, propertyMap);
+			const propertyMap = new Map<
+				string,
+				{
+					value: string;
+					filePath: string;
+				}
+			>();
+			context.projectProperties.set(normalisedPath, propertyMap);
 			const promise = findAndParsePropertyFilesUpward(
-				path, propertyMap, this.directoryPropertyFilesCache, this.propertyFileCache,
+				path,
+				propertyMap,
+				context.directoryFiles,
+				context.propertyFiles,
 			);
 			projectPropertyPromises.set(normalisedPath, promise);
 			return promise;
@@ -162,13 +141,13 @@ export class MsbuildAdapter extends PackageAdapter {
 				logger?.debug(styleText('dim', `Retrieving cached projects for solution file '${path}'...`));
 				const slnProjects = localSolutionProjectsCache.get(path) ?? [];
 				yield* processAndYieldProjects(
-					slnProjects, pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
+					slnProjects, context, logger,
 				);
 				continue;
 			}
 			if (lowerPath.endsWith('proj')) {
 				yield* processAndYieldProjects(
-					[path], pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
+					[path], context, logger,
 				);
 				continue;
 			}
@@ -186,15 +165,21 @@ export class MsbuildAdapter extends PackageAdapter {
 			const compatTasks = matchedPaths.map(path => () => loadProjectProperties(path));
 			await runAsync(compatTasks, propertyDiscoveryConcurrency);
 			yield* processAndYieldProjects(
-				matchedPaths, pathToName, yieldedPaths, logger, this.projectPropertyMaps, this.packageVersionProperties, this.cpmCache, this.cpmPathCache,
+				matchedPaths, context, logger,
 			);
 		}
 	}
 
-	override validateBumpPlan(bumps: readonly BumpPackage[]): void {
+	override validateBumpPlan(bumps: readonly BumpPackage[], packages: readonly PackageData[]): void {
+		this.dependencyVersionChanges.clear();
+		const byPath = new Map(packages.map(data => [normalisePath(data.path), data]));
+		const plannedPaths = new Set(bumps.map(bump => normalisePath(bump.path)));
 		const targets = new Map<string, BumpPackage>();
 		for (const bump of bumps) {
-			const property = this.packageVersionProperties.get(normalisePath(bump.path));
+			const data = byPath.get(normalisePath(bump.path));
+			const property = data ? getMsbuildMetadata(data)?.versionSource : undefined;
+			if (property?.type === PackageVersionSourceType.Unresolved)
+				throw new Error(`Cannot resolve version expression '${property.expression}' in '${bump.path}'.`);
 			if (property?.type !== PackageVersionSourceType.Property) continue;
 			const key = JSON.stringify([normalisePath(resolve(property.filePath)), property.name.toLowerCase()]);
 			const previous = targets.get(key);
@@ -203,15 +188,54 @@ export class MsbuildAdapter extends PackageAdapter {
 			}
 			targets.set(key, bump);
 		}
+		for (const data of packages) {
+			if (plannedPaths.has(normalisePath(data.path))) continue;
+			const property = getMsbuildMetadata(data)?.versionSource;
+			if (property?.type !== PackageVersionSourceType.Property) continue;
+			const key = JSON.stringify([normalisePath(resolve(property.filePath)), property.name.toLowerCase()]);
+			const target = targets.get(key);
+			if (target && data.version !== target.version) {
+				throw new Error(`Cannot bump '${target.name}' to ${target.version}: MSBuild property '${property.name}' in '${property.filePath}' also controls '${data.name}', which is outside the bump plan. Include all affected packages in a compatible cascade or use separate version properties.`);
+			}
+		}
 	}
 
 	async bumpOwnVersion(
 		packageData: PackageData, newVersion: string, logger?: Logger,
 	): Promise<void> {
-		const normalisedPath = normalisePath(packageData.path);
-		const property = this.packageVersionProperties.get(normalisedPath);
+		let metadata = getMsbuildMetadata(packageData);
+		if (!metadata) {
+			const context = new MsbuildScanContext();
+			const properties = new Map<
+				string,
+				{
+					value: string;
+					filePath: string;
+				}
+			>();
+			context.projectProperties.set(normalisePath(packageData.path), properties);
+			await findAndParsePropertyFilesUpward(
+				packageData.path,
+				properties,
+				context.directoryFiles,
+				context.propertyFiles,
+			);
+			const raw = await this.editor.read(packageData.path, decodeXml);
+			const parsed = parseMsbuild(
+				packageData.path, raw, parseProject(raw), context,
+			);
+			metadata = getMsbuildMetadata(parsed);
+			packageData.adapterData = metadata;
+		}
+		const property = metadata?.versionSource;
+		if (property?.type === PackageVersionSourceType.Unresolved)
+			throw new Error(`Cannot resolve version expression '${property.expression}'.`);
 
-		if (!property) {
+		if (
+			!property
+			|| property.type === PackageVersionSourceType.Inline
+			|| property.type === PackageVersionSourceType.Default
+		) {
 			return this.runLocked(packageData.path, async () => {
 				const raw = await this.editor.read(packageData.path, decodeXml);
 				const updatedRaw = bumpMsbuildVersion(raw, newVersion);
@@ -223,8 +247,6 @@ export class MsbuildAdapter extends PackageAdapter {
 		}
 
 		return this.runLocked(property.filePath, async () => {
-			const file = Bun.file(property.filePath);
-			if (!await file.exists()) return;
 			const raw = await this.editor.read(property.filePath, decodeXml);
 
 			switch (property.type) {
@@ -235,22 +257,32 @@ export class MsbuildAdapter extends PackageAdapter {
 					logger?.info(`Updating '${property.filePath}' MSBuild property '${property.name}': ${packageData.version ?? ''} → ${newVersion}.`);
 					await this.editor.write(property.filePath, updatedRaw);
 
-					const projectPropertyMap = this.projectPropertyMaps.get(normalisedPath);
-					const mapped = projectPropertyMap?.get(property.name.toLowerCase());
+					const mapped = metadata?.properties.get(property.name.toLowerCase());
 					if (mapped) mapped.value = newVersion;
 					packageData.version = newVersion;
 					return;
 
 				case PackageVersionSourceType.CpmLiteral:
 					const result = bumpMsbuildReferenceVersion(
-						raw, property.name, newVersion, true, logger, 'Directory.Packages.props',
+						raw,
+						property.name,
+						newVersion,
+						true,
+						logger,
+						'Directory.Packages.props',
 					);
 					if (result) {
-						logger?.debug(styleText('dim', `Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
+						logger?.debug(styleText('dim',
+							`Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
 						await this.editor.write(property.filePath, result.updatedRaw);
 						this.trackDependencyVersionChange(
 							property.filePath, property.name, newVersion,
 						);
+					} else if (
+						extractReferenceVersion(parseProject(raw), property.name)?.replace(/^\[|\]$/g, '')
+						!== newVersion
+					) {
+						throw new Error(`No writable version for '${property.name}' in '${property.filePath}'.`);
 					}
 					packageData.version = newVersion;
 			}
@@ -264,10 +296,10 @@ export class MsbuildAdapter extends PackageAdapter {
 		exact: boolean,
 		logger?: Logger,
 	): Promise<boolean> {
-		const projectPropertyMap = this.projectPropertyMaps.get(normalisePath(dependentPackageData.path));
+		const projectPropertyMap = getMsbuildMetadata(dependentPackageData)?.properties;
 		let referencePath = dependentPackageData.path;
 		let referenceRoot = parseProject(await this.editor.readForParsing(referencePath, decodeXml));
-		const cpmPath = findCpmFile(referencePath, this.cpmPathCache);
+		const cpmPath = findCpmFile(referencePath);
 		if (cpmPath) {
 			const cpmRoot = parseProject(await this.editor.readForParsing(cpmPath, decodeXml));
 			const status = analyzeCpmFile(cpmRoot, targetDependencyName);
@@ -278,7 +310,9 @@ export class MsbuildAdapter extends PackageAdapter {
 		}
 
 		const currentRefVersion = extractReferenceVersion(referenceRoot, targetDependencyName);
-		const propName = currentRefVersion ? /^\$\(([^)]+)\)$/.exec(currentRefVersion.trim())?.[1] : undefined;
+		const propName = currentRefVersion
+			? /^\$\(([^)]+)\)$/.exec(currentRefVersion.trim())?.[1]
+			: undefined;
 		const resolvedProp = propName ? projectPropertyMap?.get(propName.toLowerCase()) : undefined;
 		// Resolve the destination before locking: a property can live in the reference file itself.
 		const destination = resolvedProp?.filePath ?? referencePath;
@@ -289,20 +323,30 @@ export class MsbuildAdapter extends PackageAdapter {
 				updatedRaw = updateMsbuildProperty(
 					raw, propName, newVersion,
 				);
-				logger?.debug(styleText('dim', `Updating backing MSBuild property '${propName}' in '${destination}' to ${newVersion}...`));
-				resolvedProp.value = newVersion;
+				logger?.debug(styleText('dim',
+					`Updating backing MSBuild property '${propName}' in '${destination}' to ${newVersion}...`));
 			} else {
 				const result = bumpMsbuildReferenceVersion(
-					raw, targetDependencyName, newVersion, exact, logger, dependentPackageData.name,
+					raw,
+					targetDependencyName,
+					newVersion,
+					exact,
+					logger,
+					dependentPackageData.name,
 				);
 				if (!result) {
 					// Another package may already have updated this shared reference.
-					return this.dependencyVersionChanges.get(normalisePath(destination))?.get(targetDependencyName) === newVersion;
+					return (
+						this.dependencyVersionChanges
+							.get(normalisePath(destination))
+							?.get(targetDependencyName) === newVersion
+					);
 				}
 				updatedRaw = result.updatedRaw;
 			}
 
 			await this.editor.write(destination, updatedRaw);
+			if (resolvedProp) resolvedProp.value = newVersion;
 			this.trackDependencyVersionChange(
 				destination, targetDependencyName, newVersion,
 			);
@@ -323,30 +367,6 @@ export class MsbuildAdapter extends PackageAdapter {
 	}
 
 	private runLocked<T>(filePath: string, action: () => Promise<T>): Promise<T> {
-		filePath = normalisePath(resolve(filePath));
-		const previous = this.fileMutexes.get(filePath) ?? Promise.resolve();
-		const current = (async () => {
-			await previous.catch(() => {
-				// Ignore previous errors so subsequent runs are not blocked
-			});
-			return action();
-		})();
-
-		const currentPromise = current.then(() => {
-			// Convert to Promise<void>
-		},
-		() => {
-			// Ignore errors
-		});
-
-		this.fileMutexes.set(filePath, currentPromise);
-
-		void currentPromise.then(() => {
-			if (this.fileMutexes.get(filePath) === currentPromise) {
-				this.fileMutexes.delete(filePath);
-			}
-		});
-
-		return current;
+		return this.fileMutexes.run(normalisePath(resolve(filePath)), action);
 	}
 }

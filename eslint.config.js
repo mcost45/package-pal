@@ -1,3 +1,5 @@
+import { dirname } from 'path';
+import { fileURLToPath } from 'url';
 import eslintJs from '@eslint/js';
 import pluginStylistic from '@stylistic/eslint-plugin';
 import { defineConfig } from 'eslint/config';
@@ -12,7 +14,13 @@ import tsEslint from 'typescript-eslint';
  * @type { import("eslint").Linter.Config[] }
  */
 const config = defineConfig(
-	{ ignores: ['**/dist/**'] },
+	{ ignores: [
+		'**/dist/**',
+		'**/.bun-cache/**',
+		'**/.cache/**',
+		'**/.tsbuild/**',
+		'**/temp-*/**',
+	] },
 	eslintJs.configs.recommended,
 	pluginJsdoc.configs['flat/recommended'],
 	pluginImport.flatConfigs.recommended,
@@ -42,7 +50,10 @@ const config = defineConfig(
 				...globals.node,
 				Bun: true,
 			},
-			parserOptions: { projectService: true },
+			parserOptions: {
+				projectService: true,
+				tsconfigRootDir: dirname(fileURLToPath(import.meta.url)),
+			},
 		},
 		rules: {
 			'@stylistic/indent': 'warn',

@@ -7,7 +7,7 @@ export interface PackageOrder {
 	 */
 	groups: string[][];
 	/**
-	 * All packages found to contain any circular dependencies.
+	 * Unsortable packages: cycle members and packages blocked downstream of those cycles.
 	 */
 	circular: string[];
 }

@@ -8,10 +8,15 @@ import type {
 import {
 	PackageAdapter, scanPackagePaths,
 } from '@package-pal/core';
-import { formatUnknownError } from '@package-pal/util';
+import {
+	formatUnknownError, KeyedTaskQueue, normalisePath,
+} from '@package-pal/util';
 import { semver } from 'bun';
 import {
-	dependencyFields, packageDataFromManifest, parsePackageManifest, serializePackageJson,
+	dependencyFields,
+	packageDataFromManifest,
+	parsePackageManifest,
+	serializePackageJson,
 } from './functions/parse-package-json.ts';
 import type { PackageManifest } from './functions/parse-package-json.ts';
 
@@ -19,7 +24,9 @@ const updateRange = (current: string, version: string): string => {
 	const workspace = current.startsWith('workspace:') ? 'workspace:' : '';
 	const range = workspace ? current.slice(workspace.length) : current;
 	const match = /(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?)$/.exec(range);
-	const updated = match ? range.slice(0, match.index) + version : `${range.startsWith('~') ? '~' : '^'}${version}`;
+	const updated = match
+		? range.slice(0, match.index) + version
+		: `${range.startsWith('~') ? '~' : '^'}${version}`;
 	// Replacing an upper bound (e.g. <2.0.0) must not exclude the new version.
 	return workspace + (semver.satisfies(version, updated) ? updated : `^${version}`);
 };
@@ -28,7 +35,7 @@ export class PackageJsonAdapter extends PackageAdapter {
 	readonly name = 'package-json' as const;
 	readonly manifestPattern = 'package.json' as const;
 	readonly defaultPatterns = ['packages/*'];
-	private fileUpdates = new Map<string, Promise<void>>();
+	private readonly fileUpdates = new KeyedTaskQueue<string>();
 
 	override createPreview(editor: PackageFileEditor): PackageJsonAdapter {
 		return new PackageJsonAdapter(editor);
@@ -44,9 +51,7 @@ export class PackageJsonAdapter extends PackageAdapter {
 	}
 
 	async* scanPackages(
-		patterns: string[],
-		logger?: Logger,
-		cwd?: string,
+		patterns: string[], logger?: Logger, cwd?: string,
 	): AsyncIterable<PackageData> {
 		for await (const path of scanPackagePaths(patterns, cwd)) {
 			const packagePath = join(path, 'package.json');
@@ -57,7 +62,8 @@ export class PackageJsonAdapter extends PackageAdapter {
 				const file = Bun.file(packagePath);
 
 				if (!file.size) {
-					logger?.debug(styleText('dim', `Failed to read package.json in '${dir}' - ${styleText('red', 'File not found or empty')}.`));
+					logger?.debug(styleText('dim',
+						`Failed to read package.json in '${dir}' - ${styleText('red', 'File not found or empty')}.`));
 					continue;
 				}
 
@@ -69,15 +75,14 @@ export class PackageJsonAdapter extends PackageAdapter {
 				logger?.debug(styleText('dim', `Successfully read package.json in '${dir}'.`));
 				yield packageData;
 			} catch (e: unknown) {
-				logger?.debug(styleText('dim', `Failed to read package.json in '${dir}' - ${styleText('red', formatUnknownError(e))}.`));
+				logger?.debug(styleText('dim',
+					`Failed to read package.json in '${dir}' - ${styleText('red', formatUnknownError(e))}.`));
 			}
 		}
 	}
 
 	async bumpOwnVersion(
-		packageData: PackageData,
-		newVersion: string,
-		logger?: Logger,
+		packageData: PackageData, newVersion: string, logger?: Logger,
 	): Promise<void> {
 		await this.updateManifest(packageData, (manifest) => {
 			if (manifest.version === newVersion) return false;
@@ -111,8 +116,13 @@ export class PackageJsonAdapter extends PackageAdapter {
 
 				const canOptimize = /\d/.test(cleanRange);
 
-				if (exact ? depVersion === newVersion : canOptimize && semver.satisfies(newVersion, cleanRange)) {
-					logger?.debug(styleText('dim', `Skipping '${dependentPackageData.name}': ${field} version '${depVersion}' already satisfies '${newVersion}'.`));
+				if (
+					exact
+						? depVersion === newVersion
+						: canOptimize && semver.satisfies(newVersion, cleanRange)
+				) {
+					logger?.debug(styleText('dim',
+						`Skipping '${dependentPackageData.name}': ${field} version '${depVersion}' already satisfies '${newVersion}'.`));
 					continue;
 				}
 
@@ -127,10 +137,10 @@ export class PackageJsonAdapter extends PackageAdapter {
 		});
 	}
 
-	private async updateManifest(packageData: PackageData, update: (manifest: PackageManifest) => boolean): Promise<boolean> {
-		const path = resolve(packageData.path);
-		const previous = this.fileUpdates.get(path) ?? Promise.resolve();
-		const current = previous.then(async () => {
+	private async updateManifest(packageData: PackageData,
+		update: (manifest: PackageManifest) => boolean): Promise<boolean> {
+		const path = normalisePath(resolve(packageData.path));
+		return this.fileUpdates.run(path, async () => {
 			const raw = await this.editor.read(path);
 			const manifest = parsePackageManifest(raw);
 			const modified = update(manifest);
@@ -141,13 +151,5 @@ export class PackageJsonAdapter extends PackageAdapter {
 			));
 			return modified;
 		});
-		// A failed edit must not block later edits of the same file.
-		const finished = current.then(() => undefined, () => undefined);
-		this.fileUpdates.set(path, finished);
-		try {
-			return await current;
-		} finally {
-			if (this.fileUpdates.get(path) === finished) this.fileUpdates.delete(path);
-		}
 	}
 }

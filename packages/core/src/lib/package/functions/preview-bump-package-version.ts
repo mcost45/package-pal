@@ -1,11 +1,13 @@
 import { noOp } from '@package-pal/util';
 import type { BumpPackageVersionOptions } from '../../types/bump-package-version-options.ts';
-import { PackageFileEditor } from '../types/package-file-editor.ts';
+import {
+	PackageFileEditor, PackageFileMode,
+} from '../types/package-file-editor.ts';
 import { bumpPackageVersion } from './bump-package-version.ts';
 
 /** Calculates built-in edits without mutating caller state or invoking hooks. */
 export const previewBumpPackageVersion = async (options: BumpPackageVersionOptions) => {
-	const editor = new PackageFileEditor(true);
+	const editor = new PackageFileEditor(PackageFileMode.Preview);
 	const logger = options.config.logger;
 	const packages = await bumpPackageVersion({
 		...options,
@@ -20,11 +22,13 @@ export const previewBumpPackageVersion = async (options: BumpPackageVersionOptio
 		},
 		adapter: options.adapter.createPreview(editor),
 		packageGraphs: structuredClone(options.packageGraphs),
-	}, false);
+	},
+	false);
 	return {
 		packages,
 		files: await editor.changes(),
-		skippedHooks: Object.entries(options.config.bump.hooks).filter(([, hook]) => hook !== noOp)
+		skippedHooks: Object.entries(options.config.bump.hooks)
+			.filter(([, hook]) => hook !== noOp)
 			.map(([name]) => name),
 	};
 };

@@ -20,6 +20,7 @@ import type { GetPackageGraphOptions } from './types/get-package-graph-options.t
 import type { GetPackageOrderOptions } from './types/get-package-order-options.ts';
 import type { WatchPackagesOptions } from './types/watch-packages-options.ts';
 import { watchPackageChanges } from './watch/functions/watch-package-changes.ts';
+import type { WatchHandle } from './watch/types/watch-handle.ts';
 
 /**
  * Searches upward from the current directory for a config file until one is found or the root is reached.
@@ -35,7 +36,9 @@ export const readPackagePalConfig = (options?: GetConfigOptions): Promise<Activa
  */
 export const readPackageData = async (options: GetPackageDataOptions): Promise<PackageData[]> => {
 	checkBun();
-	const packagePatterns = Array.isArray(options.config.packages) ? options.config.packages : [options.config.packages];
+	const packagePatterns = Array.isArray(options.config.packages)
+		? options.config.packages
+		: [options.config.packages];
 	return loadPackages(
 		options.rootDir, packagePatterns, options.adapter, options.config.logger,
 	);
@@ -57,7 +60,9 @@ export const getPackageGraphs = (options: GetPackageGraphOptions): PackageGraphs
 export const getPackageOrder = (options: GetPackageOrderOptions): PackageOrder => {
 	checkBun();
 	return generateTopologicalSortedGroups(
-		options.packageGraphs.dependencies, options.config.logger, options.reverse,
+		options.packageGraphs.dependencies,
+		options.config.logger,
+		options.reverse,
 	);
 };
 
@@ -93,9 +98,9 @@ export const previewBumpPackageVersion = (options: BumpPackageVersionOptions) =>
 /**
  * Watches package source file changes, and triggers respective hooks defined in config.
  */
-export const watchPackages = (options: WatchPackagesOptions): void => {
+export const watchPackages = (options: WatchPackagesOptions): WatchHandle => {
 	checkBun();
-	watchPackageChanges(
+	return watchPackageChanges(
 		options.packageData,
 		options.packageGraphs,
 		options.config.watch,

@@ -3,6 +3,7 @@
 	"include": ["./tests"],
 	"references": [{ "path": "./tsconfig.lib.json" }],
 	"compilerOptions": {
+		"rewriteRelativeImportExtensions": false,
 		"noEmit": true,
 		"tsBuildInfoFile": "../../.tsbuild/core/tests.tsbuildinfo",
 		"rootDir": "./tests",

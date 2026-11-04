@@ -2,7 +2,9 @@ import { readdir } from 'fs/promises';
 import {
 	dirname, join, resolve,
 } from 'path';
-import { normalisePath } from '@package-pal/util';
+import {
+	normalisePath, getCachedPromise,
+} from '@package-pal/util';
 import { collectPropertiesFromDom } from './collect-properties.ts';
 import {
 	decodeXml, parseProject,
@@ -10,10 +12,13 @@ import {
 
 export const findAndParsePropertyFilesUpward = async (
 	projectPath: string,
-	propertyMap: Map<string, {
-		value: string;
-		filePath: string;
-	}>,
+	propertyMap: Map<
+		string,
+		{
+			value: string;
+			filePath: string;
+		}
+	>,
 	directoryPropertyFilesCache: Map<string, Promise<string[]>>,
 	propertyFileCache: Map<string, Promise<Map<string, string>>>,
 ) => {
@@ -22,10 +27,10 @@ export const findAndParsePropertyFilesUpward = async (
 
 	while (currentDir !== previousDir) {
 		try {
-			let filesPromise = directoryPropertyFilesCache.get(currentDir);
-			if (!filesPromise) {
-				filesPromise = (async () => {
-					const allFiles = await readdir(currentDir);
+			const directory = currentDir;
+			const files = await getCachedPromise(
+				directoryPropertyFilesCache, directory, async () => {
+					const allFiles = (await readdir(directory)).sort();
 					const files: string[] = [];
 					for (const file of allFiles) {
 						const lower = file.toLowerCase();
@@ -35,31 +40,29 @@ export const findAndParsePropertyFilesUpward = async (
 							|| lower.endsWith('.props')
 							|| lower.endsWith('.targets')
 						) {
-							files.push(join(currentDir, file));
+							files.push(join(directory, file));
 						}
 					}
 					return files;
-				})();
-				directoryPropertyFilesCache.set(currentDir, filesPromise);
-			}
-
-			const files = await filesPromise;
+				},
+			);
 
 			for (const fullPath of files) {
 				const normalizedPath = normalisePath(fullPath);
-				let filePropsPromise = propertyFileCache.get(normalizedPath);
-
-				if (!filePropsPromise) {
-					filePropsPromise = (async () => {
+				const fileProps = await getCachedPromise(
+					propertyFileCache, normalizedPath, async () => {
 						const fileProps = new Map<string, string>();
 						const fileObj = Bun.file(fullPath);
 						if (await fileObj.exists()) {
 							const text = decodeXml(await fileObj.bytes());
 							const dom = parseProject(text);
-							const tempMap = new Map<string, {
-								value: string;
-								filePath: string;
-							}>();
+							const tempMap = new Map<
+								string,
+								{
+									value: string;
+									filePath: string;
+								}
+							>();
 							collectPropertiesFromDom(
 								dom, normalizedPath, tempMap,
 							);
@@ -68,11 +71,8 @@ export const findAndParsePropertyFilesUpward = async (
 							}
 						}
 						return fileProps;
-					})();
-					propertyFileCache.set(normalizedPath, filePropsPromise);
-				}
-
-				const fileProps = await filePropsPromise;
+					},
+				).catch(() => new Map<string, string>());
 
 				// Merge into project's propertyMap, but ONLY if not already present
 				// (to respect inner-to-outer evaluation/precedence!)

@@ -18,43 +18,56 @@ const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(asyn
 	await run(root);
 });
 
-test.concurrent.each([{
-	cascade: 'minor',
-	code: 1,
-}, {
-	cascade: 'patch',
-	code: 0,
-}])(
-	'Only accepts compatible shared MSBuild versions with --cascade=$cascade', ({
-		cascade, code,
+test.concurrent.each([
+	{
+		cascade: 'minor',
+		code: 1,
+		inherited: false,
+	},
+	{
+		cascade: 'patch',
+		code: 0,
+		inherited: false,
+	},
+	{
+		cascade: undefined,
+		code: 1,
+		inherited: true,
+	},
+])(
+	'Only accepts compatible shared MSBuild versions (cascade=$cascade, inherited=$inherited)', ({
+		cascade, code, inherited,
 	}) => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'),
 			'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
 		const propsPath = join(root, 'Directory.Build.props');
-		const props = '<Project><PropertyGroup><SharedVersion>1.0.0</SharedVersion></PropertyGroup></Project>';
+		const property = inherited ? 'Version' : 'SharedVersion';
+		const props = `<Project><PropertyGroup><${property}>1.0.0</${property}></PropertyGroup></Project>`;
+		const version = inherited ? '' : '<PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup>';
 		const appPath = join(root, 'App/App.csproj');
-		const app = '<Project><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="[1.0.0]"/></ItemGroup></Project>';
+		const app = `<Project>${version}<ItemGroup><PackageReference Include="Lib" Version="[1.0.0]"/></ItemGroup></Project>`;
+		const libPath = join(root, 'Lib/Lib.csproj');
+		const lib = `<Project>${version}</Project>`;
 		await Bun.write(propsPath, props);
 		await Bun.write(appPath, app);
-		await Bun.write(join(root, 'Lib/Lib.csproj'),
-			'<Project><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup></Project>');
+		await Bun.write(libPath, lib);
 		const result = await runCli(root, [
 			'bump',
 			'Lib',
 			'patch',
-			'--cascade',
-			cascade,
+			...(cascade ? ['--cascade', cascade] : []),
 			'--exact',
 			'--json',
 		]);
 		expect(result.code).toBe(code);
 		if (code) {
 			const { error } = JSON.parse(result.stdout) as { error: string };
-			expect(error).toContain('SharedVersion');
+			expect(error).toContain(property);
 			expect(error).toContain('Lib');
 			expect(error).toContain('App');
 			expect(await Bun.file(propsPath).text()).toBe(props);
 			expect(await Bun.file(appPath).text()).toBe(app);
+			expect(await Bun.file(libPath).text()).toBe(lib);
 		} else {
 			expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
 				name: 'Lib',

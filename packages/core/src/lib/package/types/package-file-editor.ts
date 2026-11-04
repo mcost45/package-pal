@@ -1,5 +1,14 @@
 import { resolve } from 'path';
-import { normalisePath } from '@package-pal/util';
+import {
+	normalisePath, getCachedPromise,
+} from '@package-pal/util';
+import type { ValueOf } from '@package-pal/util';
+
+export const PackageFileMode = {
+	Live: 'Live',
+	Preview: 'Preview',
+} as const;
+export type PackageFileMode = ValueOf<typeof PackageFileMode>;
 
 export interface PackageFileChange {
 	path: string;
@@ -10,9 +19,12 @@ export interface PackageFileChange {
 /** File access for adapter edits. Preview reads see earlier staged writes. */
 export class PackageFileEditor {
 	private readonly files: Map<string, Promise<PackageFileChange>> | undefined;
+	readonly mode: PackageFileMode;
 
-	constructor(dryRun = false) {
-		if (dryRun) this.files = new Map();
+	constructor(mode: PackageFileMode | boolean = PackageFileMode.Live) {
+		this.mode
+			= typeof mode === 'boolean' ? (mode ? PackageFileMode.Preview : PackageFileMode.Live) : mode;
+		if (this.mode === PackageFileMode.Preview) this.files = new Map();
 	}
 
 	read(path: string, decode?: (bytes: Uint8Array) => string): Promise<string> {
@@ -21,19 +33,19 @@ export class PackageFileEditor {
 					.then(decode)
 			: Bun.file(path).text();
 		const key = normalisePath(resolve(path));
-		let file = this.files.get(key);
-		if (!file) {
-			const content = decode
-				? Bun.file(path).bytes()
-						.then(decode)
-				: Bun.file(path).text();
-			file = content.then(value => ({
-				path: key,
-				previousContent: value,
-				content: value,
-			}));
-			this.files.set(key, file);
-		}
+		const file = getCachedPromise(
+			this.files, key, () => {
+				const content = decode
+					? Bun.file(path).bytes()
+							.then(decode)
+					: Bun.file(path).text();
+				return content.then(value => ({
+					path: key,
+					previousContent: value,
+					content: value,
+				}));
+			},
+		);
 		return file.then(value => value.content);
 	}
 
@@ -56,6 +68,7 @@ export class PackageFileEditor {
 		if (!this.files) return [];
 		return (await Promise.all(this.files.values()))
 			.filter(file => file.content !== file.previousContent)
+			.map(file => ({ ...file }))
 			.sort((a, b) => a.path.localeCompare(b.path));
 	}
 }
