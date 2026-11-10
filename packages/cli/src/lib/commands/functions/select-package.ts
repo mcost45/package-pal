@@ -1,32 +1,33 @@
+import { relative } from 'path';
 import {
-	autocomplete, cancel, isCancel, select,
+	autocomplete, select,
 } from '@clack/prompts';
 import type { PackageData } from '@package-pal/core';
+import { getTerminalInput } from '../../terminal-input.ts';
 
 const minOptionsForSearch = 4;
 
-export const selectPackage = async (packageData: PackageData[]) => {
+export const selectPackage = (packageData: PackageData[], rootDir: string): Promise<string | symbol> => {
 	const message = 'Select a package';
-	const options = packageData.map(({ name }) => ({
+	const options = packageData.map(({
+		name, version, path,
+	}) => ({
 		label: name,
 		value: name,
+		hint: `${version ?? 'no version'} · ${relative(rootDir, path).replaceAll('\\', '/')}`,
 	})).sort((a, b) => a.label.localeCompare(b.label));
 
-	const packageName
-		= packageData.length >= minOptionsForSearch
-			? await autocomplete({
-					message,
-					options,
-				})
-			: await select({
-					message,
-					options,
-				});
-
-	if (isCancel(packageName)) {
-		cancel('Operation cancelled: no package selected.');
-		process.exit(0);
-	}
-
-	return packageName;
+	return packageData.length >= minOptionsForSearch
+		? autocomplete({
+				input: getTerminalInput(),
+				message,
+				options,
+				placeholder: 'Type to search packages...',
+				maxItems: 8,
+			})
+		: select({
+				input: getTerminalInput(),
+				message,
+				options,
+			});
 };

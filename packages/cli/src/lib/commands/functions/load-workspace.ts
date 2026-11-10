@@ -6,23 +6,31 @@ import type {
 	PackageData, PackageGraphs,
 } from '@package-pal/core';
 import { assertDefined } from '@package-pal/util';
+import { canUseTerminal } from '../../terminal.ts';
 import type { CommonFlags } from '../common.ts';
 import { getAdapter } from './get-adapter.ts';
+import { withSpinner } from './with-spinner.ts';
 
-export const loadWorkspace = async ({
-	config: overrideConfigPath, reverse = false,
-}: CommonFlags & { reverse?: boolean }) => {
+export const loadWorkspace = async (flags: CommonFlags & { reverse?: boolean }) => {
+	const {
+		config: overrideConfigPath, reverse = false,
+	} = flags;
 	const {
 		config, rootDir,
 	} = await readPackagePalConfig({ overrideConfigPath });
 	const adapter = await getAdapter(
 		config.adapter, rootDir, config.logger,
 	);
-	const scannedPackages = await readPackageData({
-		config,
-		rootDir,
-		adapter,
-	});
+	const scannedPackages = await withSpinner(
+		canUseTerminal(flags) && (config.logLevel === 'debug' || config.logLevel === 'info'),
+		'Scanning workspace packages',
+		() => readPackageData({
+			config,
+			rootDir,
+			adapter,
+		}),
+		packages => `Found ${String(packages.length)} workspace package${packages.length === 1 ? '' : 's'}.`,
+	);
 	const packageGraphs = getPackageGraphs({
 		config,
 		packageData: scannedPackages,

@@ -4,7 +4,6 @@ import {
 	assertDefined, isDefined, normalisePath, runAsync,
 } from '@package-pal/util';
 import type { Glob } from 'bun';
-import { inc } from 'semver';
 import { getIgnoreGlobs } from '../../configuration/functions/get-ignore-globs.ts';
 import type { ActivatedBumpConfig } from '../../configuration/types/activated-config.ts';
 import type {
@@ -22,6 +21,7 @@ import {
 	BumpExecutionError, BumpPhase,
 } from '../types/bump-execution-error.ts';
 import type { PackageData } from '../types/package-data.ts';
+import { getBumpedVersion } from './get-bumped-version.ts';
 
 const dependentWriteConcurrency = 20;
 
@@ -229,8 +229,8 @@ const createBumpPlan = (options: BumpPackageVersionOptions) => {
 
 				const currentVersion = node.packageData.version ?? '1.0.0';
 				const bumpType = currentPackageName === packageName ? type : cascade;
-				const nextVersion = inc(
-					currentVersion, bumpType, undefined, preId,
+				const nextVersion = getBumpedVersion(
+					currentVersion, bumpType, preId,
 				);
 
 				if (!nextVersion) {
@@ -253,8 +253,8 @@ const createBumpPlan = (options: BumpPackageVersionOptions) => {
 		}
 	} else {
 		const currentVersion = packageNode.packageData.version ?? '1.0.0';
-		const bumpedVersion = inc(
-			currentVersion, type, undefined, preId,
+		const bumpedVersion = getBumpedVersion(
+			currentVersion, type, preId,
 		);
 		if (!bumpedVersion) {
 			throw new Error(`Package '${packageName}' version '${currentVersion}' is invalid.`);

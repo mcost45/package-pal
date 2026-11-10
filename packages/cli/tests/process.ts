@@ -7,6 +7,7 @@ export const integrationTestTimeoutMs = 40000;
 export const startProcess = (command: string[], options: {
 	cwd: string;
 	env?: Record<string, string | undefined>;
+	stdin?: 'pipe';
 }) => {
 	const child = Bun.spawn(command, {
 		cwd: options.cwd,
@@ -17,7 +18,7 @@ export const startProcess = (command: string[], options: {
 			FORCE_COLOR: '0',
 			...options.env,
 		},
-		stdin: 'ignore',
+		stdin: options.stdin ?? 'ignore',
 		stdout: 'pipe',
 		stderr: 'pipe',
 		detached: process.platform !== 'win32',
@@ -71,7 +72,7 @@ export const startProcess = (command: string[], options: {
 		};
 		const check = () => {
 			if (matches()) finish();
-			else if (finished) finish(diagnostic(`Process exited before ${description}.`));
+			else if (finished) finish(diagnostic(`Process exited before ${description}. Exit code: ${String(child.exitCode)}.`));
 		};
 		// This is a failure deadline, never a delay used to establish readiness.
 		const timeout = setTimeout(() => {
@@ -138,6 +139,11 @@ export const startProcess = (command: string[], options: {
 	})();
 	return {
 		get output() { return output(); },
+		write: async (input: string) => {
+			if (!child.stdin) throw diagnostic('Process input is not piped.');
+			await child.stdin.write(input);
+			await child.stdin.flush();
+		},
 		waitFor: (pattern: RegExp, timeoutMs = processTimeoutMs) => waitUntil(
 			() => {
 				pattern.lastIndex = 0;

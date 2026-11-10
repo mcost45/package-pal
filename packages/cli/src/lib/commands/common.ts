@@ -2,6 +2,7 @@ import type {
 	BaseArgs, CommandBuilderArguments, CommandContext, TypedCommandFlagParameters,
 } from '@stricli/core';
 import { buildCommand } from '@stricli/core';
+import { CommandCancelledError } from '../output.ts';
 import type { CommandOutput } from '../output.ts';
 
 export interface CommonFlags {
@@ -27,9 +28,15 @@ export const buildCliCommand = <const FLAGS extends Readonly<Partial<Record<keyo
 	loader: async () => {
 		const { default: command } = await options.loader();
 		return async function (flags, ...args) {
-			this.output.data = await command.call(
-				this, flags, ...args,
-			) ?? this.output.data;
+			try {
+				this.output.data = await command.call(
+					this, flags, ...args,
+				) ?? this.output.data;
+			} catch (error) {
+				// Expected cancellation uses Stricli's concise error-result path.
+				if (error instanceof CommandCancelledError) return error;
+				throw error;
+			}
 		};
 	},
 });

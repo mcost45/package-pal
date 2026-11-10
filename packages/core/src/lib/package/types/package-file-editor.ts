@@ -1,3 +1,4 @@
+import { Buffer } from 'buffer';
 import { resolve } from 'path';
 import {
 	normalisePath, getCachedPromise,
@@ -19,6 +20,7 @@ export interface PackageFileChange {
 /** File access for adapter edits. Preview reads see earlier staged writes. */
 export class PackageFileEditor {
 	private readonly files: Map<string, Promise<PackageFileChange>> | undefined;
+	private readonly inputs = new Map<string, Uint8Array>();
 	readonly mode: PackageFileMode;
 
 	constructor(mode: PackageFileMode | boolean = PackageFileMode.Live) {
@@ -34,16 +36,15 @@ export class PackageFileEditor {
 			: Bun.file(path).text();
 		const key = normalisePath(resolve(path));
 		const file = getCachedPromise(
-			this.files, key, () => {
-				const content = decode
-					? Bun.file(path).bytes()
-							.then(decode)
-					: Bun.file(path).text();
-				return content.then(value => ({
+			this.files, key, async () => {
+				const bytes = await Bun.file(path).bytes();
+				const value = decode ? decode(bytes) : await new Blob([bytes]).text();
+				this.inputs.set(key, bytes);
+				return {
 					path: key,
 					previousContent: value,
 					content: value,
-				}));
+				};
 			},
 		);
 		return file.then(value => value.content);
@@ -70,5 +71,19 @@ export class PackageFileEditor {
 			.filter(file => file.content !== file.previousContent)
 			.map(file => ({ ...file }))
 			.sort((a, b) => a.path.localeCompare(b.path));
+	}
+
+	/** Check every preview read, including files that did not need an edit. */
+	async validate(): Promise<void> {
+		await Promise.all([...this.inputs].map(async ([path, original]) => {
+			const message = `File '${path}' changed since the bump preview. No changes were applied.`;
+			const current = await Bun.file(path).bytes()
+				.catch((cause: unknown) => {
+					throw new Error(message, { cause });
+				});
+			if (current.length !== original.length || Buffer.compare(current, original) !== 0) {
+				throw new Error(message);
+			}
+		}));
 	}
 }

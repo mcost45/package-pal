@@ -1,21 +1,23 @@
+import { select } from '@clack/prompts';
 import {
-	cancel, isCancel, select,
-} from '@clack/prompts';
-import { BumpVersionType } from '@package-pal/core';
+	BumpVersionType, getBumpedVersion, type PackageData,
+} from '@package-pal/core';
+import { getTerminalInput } from '../../terminal-input.ts';
 
-export const selectBumpVersionType = async () => {
-	const bumpType = await select({
-		message: 'Select bump type',
-		options: Object.entries(BumpVersionType).map(([label, value]) => ({
-			label,
-			value,
-		})),
+export const selectBumpVersionType = (pkg: PackageData, preId: string): Promise<BumpVersionType | symbol> => {
+	const version = pkg.version ?? '1.0.0';
+	return select({
+		input: getTerminalInput(),
+		message: `Select bump type for ${pkg.name} (${pkg.version ?? '1.0.0 by default'})`,
+		options: Object.entries(BumpVersionType).map(([label, value]) => {
+			const nextVersion = getBumpedVersion(
+				version, value, preId,
+			);
+			return {
+				label,
+				value,
+				hint: nextVersion ? `${version} → ${nextVersion}` : 'Invalid version',
+			};
+		}),
 	});
-
-	if (isCancel(bumpType)) {
-		cancel('Operation cancelled: no bump type selected.');
-		process.exit(0);
-	}
-
-	return bumpType;
 };

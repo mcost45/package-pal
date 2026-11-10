@@ -1,5 +1,6 @@
 import { watchPackages } from '@package-pal/core';
 import { noOp } from '@package-pal/util';
+import { closeTerminalInput } from '../../terminal-input.ts';
 import type { CliContext } from '../common.ts';
 import type { Flags } from '../watch.ts';
 import { loadWorkspace } from './load-workspace.ts';
@@ -8,6 +9,7 @@ export default async function (this: CliContext, flags: Flags) {
 	const {
 		config, rootDir, packageData, packageGraphs,
 	} = await loadWorkspace(flags);
+	closeTerminalInput();
 
 	const hasWatchHooks = Object.values(config.watch.hooks).some(hook => hook !== noOp);
 	if (!hasWatchHooks) {

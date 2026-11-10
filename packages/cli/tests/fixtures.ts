@@ -90,6 +90,26 @@ export const startCli = (
 	},
 });
 
+// Exercise real Clack key handling in an isolated child without requiring a PTY.
+export const startInteractiveCli = (
+	root: string, args: string[], env: Record<string, string | undefined> = {},
+) => startProcess([
+	process.execPath,
+	'--preload',
+	join(import.meta.dirname, 'terminal-fixture.ts'),
+	resolve(import.meta.dirname, '../src/index.ts'),
+	...args,
+], {
+	cwd: root,
+	stdin: 'pipe',
+	env: {
+		...cliEnvironment,
+		CI: 'false',
+		WT_SESSION: 'ppal-test',
+		...env,
+	},
+});
+
 export const runCli = async (
 	root: string, args: string[], env?: Record<string, string | undefined>,
 ) => runProcess([

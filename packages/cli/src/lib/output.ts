@@ -3,8 +3,18 @@ import { stripVTControlCharacters } from 'util';
 import { noOp } from '@package-pal/util';
 import type { ValueOf } from '@package-pal/util';
 import { ExitCode } from '@stricli/core';
+import { closeTerminalInput } from './terminal-input.ts';
 
 export class InvalidArgumentError extends Error {}
+
+export class CommandCancelledError extends Error {
+	readonly exitCode: number;
+
+	constructor(signal: 'SIGINT' | 'SIGTERM') {
+		super(`Operation cancelled by ${signal}.`);
+		this.exitCode = signal === 'SIGINT' ? 130 : 143;
+	}
+}
 
 export const getErrorExitCode = (error: unknown): number => {
 	if (
@@ -69,6 +79,7 @@ export class CommandOutput {
 
 	close() {
 		if (this.phase === OutputPhase.Closed) return;
+		closeTerminalInput();
 		this.restore();
 		this.phase = OutputPhase.Closed;
 	}

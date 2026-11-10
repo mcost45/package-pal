@@ -27,6 +27,7 @@ export const previewBumpPackageVersion = async (options: BumpPackageVersionOptio
 	return {
 		packages,
 		files: await editor.changes(),
+		validate: () => editor.validate(),
 		skippedHooks: Object.entries(options.config.bump.hooks)
 			.filter(([, hook]) => hook !== noOp)
 			.map(([name]) => name),

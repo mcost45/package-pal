@@ -17,7 +17,7 @@ import { forEach } from './commands/for-each.ts';
 import { list } from './commands/list.ts';
 import { watch } from './commands/watch.ts';
 import {
-	CommandOutput, getErrorExitCode, getExitCode, InvalidArgumentError,
+	CommandCancelledError, CommandOutput, getErrorExitCode, getExitCode, InvalidArgumentError,
 } from './output.ts';
 
 const root = buildRouteMap({
@@ -38,7 +38,7 @@ const helpFormatting: HelpIntegrationConfiguration['formatting'] = {
 	useAliasInUsageLine: false,
 	onlyRequiredInUsageLine: false,
 };
-const app: Application<CliContext> = buildApplication(
+const buildApp = (determineExitCode: typeof getErrorExitCode): Application<CliContext> => buildApplication(
 	root,
 	{
 		name: assertDefined(Object.keys(packageJson.bin)[0]),
@@ -46,7 +46,7 @@ const app: Application<CliContext> = buildApplication(
 			caseStyle: 'allow-kebab-for-camel',
 			allowArgumentEscapeSequence: true,
 		},
-		determineExitCode: getErrorExitCode,
+		determineExitCode,
 	},
 	{
 		help: help({
@@ -92,6 +92,11 @@ export const init = async () => {
 	}
 	const output = new CommandOutput(json);
 	const restore = output.redirect();
+	let cancellation: CommandCancelledError | undefined;
+	const determineExitCode = (error: unknown) => {
+		if (error instanceof CommandCancelledError) cancellation = error;
+		return getErrorExitCode(error);
+	};
 	try {
 		// Let Stricli validate shared boolean flags even when they precede the route.
 		const leading: string[] = [];
@@ -112,20 +117,32 @@ export const init = async () => {
 				}
 			}
 		await run(
-			app, args, {
+			buildApp(determineExitCode), args, {
 				process: output.process,
 				output,
 			},
 		);
 	} catch (error) {
 		output.process.stderr.write(error instanceof Error ? error.message : String(error));
-		output.process.exitCode = getErrorExitCode(error);
+		output.process.exitCode = determineExitCode(error);
 	}
 	// Hooks may set a failure status without throwing.
 	const processCode = Number(process.exitCode ?? 0);
-	const code = getExitCode(processCode !== 0 ? processCode : Number(output.process.exitCode ?? 0));
+	const code = cancellation?.exitCode ?? getExitCode(processCode !== 0 ? processCode : Number(output.process.exitCode ?? 0));
 	process.exitCode = code;
 	output.emitResult(code);
 	// Watchers continue writing events until the process is stopped.
 	if (!output.streaming || code) restore();
+	if (cancellation) {
+		// Cleanup and error reporting run first. Pending reads may hold the event
+		// loop open indefinitely, so cancellation must explicitly end the CLI.
+		for (const stream of [process.stdout, process.stderr]) {
+			await new Promise<void>((resolve) => {
+				stream.write('', () => {
+					resolve();
+				});
+			});
+		}
+		process.exit(code);
+	}
 };
