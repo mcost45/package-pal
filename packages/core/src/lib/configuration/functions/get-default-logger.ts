@@ -2,10 +2,10 @@ import {
 	assertDefined,
 	noOp,
 } from '@package-pal/util';
-import type { SchemaLogLevel } from '../types/config.ts';
+import type { LogLevel } from '../types/config.ts';
 import type { Logger } from '../types/logger.ts';
 
-const levelOrder: Record<SchemaLogLevel, number> = {
+const levelOrder: Record<LogLevel, number> = {
 	debug: 0,
 	info: 1,
 	warn: 2,
@@ -13,7 +13,7 @@ const levelOrder: Record<SchemaLogLevel, number> = {
 	silent: Infinity,
 };
 
-export const getDefaultLogger = (logLevel: SchemaLogLevel): Logger => {
+export const getDefaultLogger = (logLevel: LogLevel): Logger => {
 	const level = assertDefined(levelOrder[logLevel]);
 
 	return {

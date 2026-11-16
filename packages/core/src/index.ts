@@ -9,7 +9,7 @@ export * from './lib/types/bump-version-type.ts';
 export type * from './lib/configuration/types/logger.ts';
 export type {
 	Config,
-	SchemaLogLevel as LogLevel,
+	LogLevel,
 } from './lib/configuration/types/config.ts';
 export type * from './lib/configuration/types/subprocess-callback.ts';
 export type * from './lib/configuration/types/bump-package-callback-props.ts';

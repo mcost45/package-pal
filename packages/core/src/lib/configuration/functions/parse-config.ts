@@ -1,5 +1,5 @@
 import { Config } from '../schemas/config.ts';
-import type { SchemaConfig } from '../types/config.ts';
+import type { SchemaConfig } from '../schemas/config.ts';
 import { validateConfigPath } from './validate-config-path.ts';
 
 export const parseConfig = async (path: string) => {
