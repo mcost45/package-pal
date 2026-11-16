@@ -1,15 +1,21 @@
 import { isDeepStrictEqual } from 'util';
 import {
-	getPackageGraphs, previewBumpPackageVersion, readPackageData,
+	getPackageGraphs,
+	previewBumpPackageVersion,
+	readPackageData,
 } from '@package-pal/core';
 import type {
-	BumpPackageVersionOptions, PackageData,
+	BumpPackageVersionOptions,
+	PackageData,
 } from '@package-pal/core';
 import { getAdapter } from './get-adapter.ts';
 
 /** Recheck the approved workspace, edit targets, and file bytes before applying. */
 export const revalidateBumpPreview = async ({
-	options, packageData, rootDir, preview,
+	options,
+	packageData,
+	rootDir,
+	preview,
 }: {
 	options: BumpPackageVersionOptions;
 	packageData: PackageData[];
@@ -20,7 +26,9 @@ export const revalidateBumpPreview = async ({
 	// Rescan with fresh adapter state to detect changed versions, graph
 	// inputs, and packages added or removed while confirmation was open.
 	const currentAdapter = await getAdapter(
-		config.adapter, rootDir, config.logger,
+		config.adapter,
+		rootDir,
+		config.logger,
 	);
 	const currentPackages = await readPackageData({
 		config,

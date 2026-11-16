@@ -1,6 +1,7 @@
 import { rmSync } from 'fs';
 import {
-	dirname, resolve,
+	dirname,
+	resolve,
 } from 'path';
 
 /**

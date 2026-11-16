@@ -1,8 +1,11 @@
 import {
-	mkdtempSync, rmSync,
+	mkdtempSync,
+	rmSync,
 } from 'fs';
 import {
-	join, resolve, sep,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import type { Config } from '@package-pal/core';
 import {
@@ -14,7 +17,10 @@ import {
 	readPackagePalConfig,
 } from '@package-pal/core';
 import {
-	afterEach, beforeEach, expect, test,
+	afterEach,
+	beforeEach,
+	expect,
+	test,
 } from 'bun:test';
 import { PackageJsonAdapter } from '@package-pal/adapter-package-json';
 
@@ -37,9 +43,10 @@ const writePackage = (
 	version: string,
 	dependencies: Record<string, string> = {},
 ) => Bun.write(join(
-	root, dir, 'package.json',
-),
-JSON.stringify({
+	root,
+	dir,
+	'package.json',
+), JSON.stringify({
 	name,
 	version,
 	dependencies,
@@ -47,12 +54,11 @@ JSON.stringify({
 
 const load = async (options: Config = {}) => {
 	const path = join(root, 'ppal.config.ts');
-	await Bun.write(path,
-		'export default '
-		+ JSON.stringify({
-			logLevel: 'silent',
-			packages: options.packages ?? '*',
-		}));
+	await Bun.write(path, 'export default '
+	+ JSON.stringify({
+		logLevel: 'silent',
+		packages: options.packages ?? '*',
+	}));
 	const { config: loaded } = await readPackagePalConfig({ overrideConfigPath: path });
 	// Each caller owns its hook configuration; do not mutate shared loaded defaults.
 	const config = {
@@ -80,7 +86,9 @@ const load = async (options: Config = {}) => {
 };
 
 const readVersions = async () => (await Array.fromAsync(new PackageJsonAdapter().scanPackages(
-	['*'], undefined, root,
+	['*'],
+	undefined,
+	root,
 )))
 	.map(pkg => ({
 		name: pkg.name,
@@ -90,13 +98,18 @@ const readVersions = async () => (await Array.fromAsync(new PackageJsonAdapter()
 
 test('Loads packages sorted by their declared names rather than directory names', async () => {
 	await writePackage(
-		'first', 'zeta', '1.0.0',
+		'first',
+		'zeta',
+		'1.0.0',
 	);
 	await writePackage(
-		'last', 'alpha', '2.0.0',
+		'last',
+		'alpha',
+		'2.0.0',
 	);
 	const {
-		config, adapter,
+		config,
+		adapter,
 	} = await load();
 	expect((
 		await readPackageData({
@@ -109,31 +122,42 @@ test('Loads packages sorted by their declared names rather than directory names'
 
 test('Rejects duplicate package names and identifies both manifests', async () => {
 	await writePackage(
-		'one', 'shared', '1.0.0',
+		'one',
+		'shared',
+		'1.0.0',
 	);
 	await writePackage(
-		'two', 'shared', '2.0.0',
+		'two',
+		'shared',
+		'2.0.0',
 	);
 	expect(load()).rejects.toThrow(`Duplicate package name 'shared' found in multiple manifests: '${join(root, 'one/package.json').replaceAll('\\', '/')}' and '${join(root, 'two/package.json').replaceAll('\\', '/')}'.`);
 });
 
 test('Loads each package once when configured patterns overlap', async () => {
 	await writePackage(
-		'b', 'beta', '1.0.0',
+		'b',
+		'beta',
+		'1.0.0',
 	);
 	await writePackage(
-		'a', 'alpha', '1.0.0',
+		'a',
+		'alpha',
+		'1.0.0',
 	);
 	await writePackage(
-		'c', 'gamma', '1.0.0',
+		'c',
+		'gamma',
+		'1.0.0',
 	);
 	const {
-		config, adapter,
-	} = await load({ packages: [
+		config,
+		adapter,
+	} = await load({packages: [
 		'*',
 		'{a,b}',
 		'a',
-	] });
+	]});
 	expect((
 		await readPackageData({
 			config,
@@ -149,13 +173,21 @@ test('Loads each package once when configured patterns overlap', async () => {
 
 test('Cascades version bumps through transitive dependents and updates their ranges', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0',
+		'A',
+		'A',
+		'1.0.0',
 	);
 	await writePackage(
-		'B', 'B', '2.0.0', { A: '^1.0.0' },
+		'B',
+		'B',
+		'2.0.0',
+		{ A: '^1.0.0' },
 	);
 	await writePackage(
-		'C', 'C', '3.0.0', { B: '~2.0.0' },
+		'C',
+		'C',
+		'3.0.0',
+		{ B: '~2.0.0' },
 	);
 	await bumpPackageVersion({
 		...(await load()),
@@ -184,10 +216,16 @@ test('Cascades version bumps through transitive dependents and updates their ran
 
 test('Cascades through circular dependents without skipping either package', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0', { B: '^2.0.0' },
+		'A',
+		'A',
+		'1.0.0',
+		{ B: '^2.0.0' },
 	);
 	await writePackage(
-		'B', 'B', '2.0.0', { A: '^1.0.0' },
+		'B',
+		'B',
+		'2.0.0',
+		{ A: '^1.0.0' },
 	);
 	await bumpPackageVersion({
 		...(await load()),
@@ -209,10 +247,15 @@ test('Cascades through circular dependents without skipping either package', asy
 
 test('Provides version context to configured bump hooks', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0',
+		'A',
+		'A',
+		'1.0.0',
 	);
 	await writePackage(
-		'B', 'B', '2.0.0', { A: '^1.0.0' },
+		'B',
+		'B',
+		'2.0.0',
+		{ A: '^1.0.0' },
 	);
 	const options = await load();
 	const bumped: unknown[] = [];
@@ -253,10 +296,15 @@ test('Provides version context to configured bump hooks', async () => {
 
 test('Makes each bumped group available to hooks before changing the next group', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0',
+		'A',
+		'A',
+		'1.0.0',
 	);
 	await writePackage(
-		'B', 'B', '2.0.0', { A: '^1.0.0' },
+		'B',
+		'B',
+		'2.0.0',
+		{ A: '^1.0.0' },
 	);
 	const options = await load();
 	const observed: unknown[] = [];
@@ -295,10 +343,15 @@ test('Makes each bumped group available to hooks before changing the next group'
 
 test('Reports partial cascade progress when a hook fails and leaves later groups untouched', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0',
+		'A',
+		'A',
+		'1.0.0',
 	);
 	await writePackage(
-		'B', 'B', '2.0.0', { A: '^1.0.0' },
+		'B',
+		'B',
+		'2.0.0',
+		{ A: '^1.0.0' },
 	);
 	const options = await load();
 	const cause = new Error('hook failed');
@@ -328,13 +381,21 @@ test('Reports partial cascade progress when a hook fails and leaves later groups
 
 test('Stops a cascade at an ignored package', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0',
+		'A',
+		'A',
+		'1.0.0',
 	);
 	await writePackage(
-		'B', 'B', '2.0.0', { A: '^1.0.0' },
+		'B',
+		'B',
+		'2.0.0',
+		{ A: '^1.0.0' },
 	);
 	await writePackage(
-		'C', 'C', '3.0.0', { B: '^2.0.0' },
+		'C',
+		'C',
+		'3.0.0',
+		{ B: '^2.0.0' },
 	);
 	const beforeB = await Bun.file(join(root, 'B/package.json')).text();
 	const beforeC = await Bun.file(join(root, 'C/package.json')).text();
@@ -364,7 +425,9 @@ test('Stops a cascade at an ignored package', async () => {
 
 test('Rejects a direct bump of an ignored package without modifying it', async () => {
 	await writePackage(
-		'A', 'A', '1.0.0',
+		'A',
+		'A',
+		'1.0.0',
 	);
 	expect(bumpPackageVersion({
 		...(await load({ bump: { ignore: '**/A/package.json' } })),

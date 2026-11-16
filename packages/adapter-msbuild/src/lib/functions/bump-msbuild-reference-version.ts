@@ -1,6 +1,10 @@
 import type { Logger } from '@package-pal/core';
 import {
-	attribute, editXml, elementText, elements, walkElements,
+	attribute,
+	editXml,
+	elementText,
+	elements,
+	walkElements,
 } from './xml.ts';
 
 const isWritableVersion = (v: string): boolean => {
@@ -88,7 +92,9 @@ export const bumpMsbuildReferenceVersion = (
 				continue;
 			}
 			const nextVersion = getUpdatedVersion(
-				version, bumpedVersion, exact,
+				version,
+				bumpedVersion,
+				exact,
 			);
 			if (nextVersion === version) continue;
 			if (versionKey) node.attributes[versionKey] = nextVersion;

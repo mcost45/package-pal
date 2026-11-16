@@ -1,7 +1,8 @@
 import { noOp } from '@package-pal/util';
 import type { BumpPackageVersionOptions } from '../../types/bump-package-version-options.ts';
 import {
-	PackageFileEditor, PackageFileMode,
+	PackageFileEditor,
+	PackageFileMode,
 } from '../types/package-file-editor.ts';
 import { bumpPackageVersion } from './bump-package-version.ts';
 
@@ -22,8 +23,7 @@ export const previewBumpPackageVersion = async (options: BumpPackageVersionOptio
 		},
 		adapter: options.adapter.createPreview(editor),
 		packageGraphs: structuredClone(options.packageGraphs),
-	},
-	false);
+	}, false);
 	return {
 		packages,
 		files: await editor.changes(),

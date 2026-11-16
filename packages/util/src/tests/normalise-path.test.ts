@@ -1,5 +1,6 @@
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import { normalisePath } from '@package-pal/util';
 

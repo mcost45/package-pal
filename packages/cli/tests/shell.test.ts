@@ -1,13 +1,16 @@
 import { join } from 'path';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	bunCommand, cliEnvironment,
+	bunCommand,
+	cliEnvironment,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 import {
-	createShellFixture, shellEnvironment,
+	createShellFixture,
+	shellEnvironment,
 } from './shell-fixtures.ts';
 
 const fixture = createShellFixture();
@@ -33,23 +36,26 @@ for (const shell of [
 						'powershell',
 					].includes(shell));
 	test.concurrent.skipIf(!supported)(
-		`Runs a caller's command through ${shell}`, async () => {
+		`Runs a caller's command through ${shell}`,
+		async () => {
 			if (!path) throw new Error('Expected an installed shell');
 			const result = await runCommand(['pwsh', 'powershell'].includes(shell)
 				? '-NoProfile Write-Output SHELL_COMMAND_OK'
-				: 'echo SHELL_COMMAND_OK',
-			shellEnvironment(shell, path));
+				: 'echo SHELL_COMMAND_OK', shellEnvironment(shell, path));
 			expect(result.code, result.stderr).toBe(0);
 			expect(result.stdout).toContain('SHELL_COMMAND_OK');
-		}, integrationTestTimeoutMs,
+		},
+		integrationTestTimeoutMs,
 	);
 }
 
 test.concurrent(
-	'Makes package environment variables available to the executed command', async () => {
+	'Makes package environment variables available to the executed command',
+	async () => {
 		const command = bunCommand('print env.ts');
 		const result = await runCommand(command, cliEnvironment);
 		expect(result.code, result.stderr).toBe(0);
 		expect(result.stdout).toContain('PACKAGE_ENV:shell-package:' + join(fixture.root, 'shell-package'));
-	}, integrationTestTimeoutMs,
+	},
+	integrationTestTimeoutMs,
 );

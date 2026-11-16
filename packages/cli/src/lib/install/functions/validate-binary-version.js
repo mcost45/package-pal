@@ -10,7 +10,10 @@ export const validateBinaryVersion = (targetVersion, targetBinPath) => {
 	}
 
 	const stdout = exec(
-		targetBinPath, ['-v'], 'pipe', 10000,
+		targetBinPath,
+		['-v'],
+		'pipe',
+		10000,
 	).toString()
 		.trim();
 

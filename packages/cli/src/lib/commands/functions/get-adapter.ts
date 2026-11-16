@@ -1,6 +1,7 @@
 import { styleText } from 'util';
 import type {
-	Logger, PackageAdapter,
+	Logger,
+	PackageAdapter,
 } from '@package-pal/core';
 import { assertNever } from '@package-pal/util';
 

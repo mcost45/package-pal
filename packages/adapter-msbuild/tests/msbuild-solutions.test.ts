@@ -1,10 +1,15 @@
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import {
-	describe, test, expect, beforeEach, afterEach,
+	describe,
+	test,
+	expect,
+	beforeEach,
+	afterEach,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace,
+	createWorkspace,
+	removeWorkspace,
 } from './fixtures.ts';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
@@ -66,7 +71,9 @@ EndGlobal
 		const slnPaths = ['MySolution.sln'];
 		const resolvedPaths = (
 			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				slnPaths, undefined, tempDir,
+				slnPaths,
+				undefined,
+				tempDir,
 			))
 		).map(pkg => pkg.path);
 
@@ -80,7 +87,9 @@ EndGlobal
 		const slnxPaths = ['MySolution.slnx'];
 		const resolvedPaths = (
 			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				slnxPaths, undefined, tempDir,
+				slnxPaths,
+				undefined,
+				tempDir,
 			))
 		).map(pkg => pkg.path);
 
@@ -92,7 +101,9 @@ EndGlobal
 
 	test('Discovers package names and versions through a solution', async () => {
 		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
-			['MySolution.sln'], undefined, tempDir,
+			['MySolution.sln'],
+			undefined,
+			tempDir,
 		));
 		expect(packages.map(pkg => ({
 			name: pkg.name,
@@ -110,8 +121,7 @@ EndGlobal
 		const consumerPath = join(tempDir, 'src/MyLib/MyLib.csproj');
 		const dependencyPath = join(tempDir, 'src/OtherLib/OtherLib.csproj');
 
-		await Bun.write(consumerPath,
-			`
+		await Bun.write(consumerPath, `
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Consumer.Package</PackageId>
@@ -123,8 +133,7 @@ EndGlobal
 </Project>
 		`);
 
-		await Bun.write(dependencyPath,
-			`
+		await Bun.write(dependencyPath, `
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Referenced.Package</PackageId>
@@ -134,7 +143,9 @@ EndGlobal
 		`);
 
 		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
-			['src/MyLib/MyLib.csproj'], undefined, tempDir,
+			['src/MyLib/MyLib.csproj'],
+			undefined,
+			tempDir,
 		));
 
 		expect(packages).toHaveLength(1);
@@ -201,7 +212,9 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NonExistentProj", "NonExist
 
 		const resolvedPaths = (
 			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				['RobustSolution.sln'], undefined, robustTempDir,
+				['RobustSolution.sln'],
+				undefined,
+				robustTempDir,
 			))
 		).map(pkg => pkg.path);
 
@@ -246,7 +259,9 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NonExistentProj", "NonExist
 
 		const resolvedPaths = (
 			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				['RobustSolution.slnx'], undefined, robustTempDir,
+				['RobustSolution.slnx'],
+				undefined,
+				robustTempDir,
 			))
 		).map(pkg => pkg.path);
 

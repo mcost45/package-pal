@@ -75,13 +75,11 @@ export const generateTopologicalSortedGroups = (
 		ready = nextReady;
 	}
 
-	logger?.debug(styleText('dim',
-		`Sorted packages into ${result.length.toString()} sequential groups of parallelizable dependencies.`));
+	logger?.debug(styleText('dim', `Sorted packages into ${result.length.toString()} sequential groups of parallelizable dependencies.`));
 
 	const circular = getCircularDependencies(inDegree);
 	if (circular.length) {
-		logger?.warn(styleText('yellow',
-			`${circular.length.toString()} packages could not be sorted due to circular dependencies. Correct ordering cannot be guaranteed.`));
+		logger?.warn(styleText('yellow', `${circular.length.toString()} packages could not be sorted due to circular dependencies. Correct ordering cannot be guaranteed.`));
 	}
 
 	return {

@@ -6,8 +6,8 @@ export interface MsbuildProperty {
 	filePath: string;
 }
 
-export type PackageVersionSource
-	= | {
+export type PackageVersionSource =
+	| {
 		type: typeof PackageVersionSourceType.Property | typeof PackageVersionSourceType.CpmLiteral;
 		name: string;
 		filePath: string;

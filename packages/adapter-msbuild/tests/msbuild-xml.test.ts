@@ -1,13 +1,17 @@
 import {
-	mkdtempSync, rmSync,
+	mkdtempSync,
+	rmSync,
 } from 'fs';
 import {
-	join, resolve, sep,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import { assertDefined } from '@package-pal/util';
 import { XML } from 'bun';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
@@ -34,28 +38,33 @@ test.each([
 	try {
 		const adapter = new MsbuildAdapter();
 		const pkg = assertDefined((await Array.fromAsync(adapter.scanPackages(
-			['*.csproj'], undefined, root,
+			['*.csproj'],
+			undefined,
+			root,
 		)))[0]);
 		if (target === 'project') await adapter.bumpOwnVersion(pkg, '1.0.1');
 		else await adapter.bumpDependencyVersion(
-			pkg, 'External.Lib', '3.0.0', true,
+			pkg,
+			'External.Lib',
+			'3.0.0',
+			true,
 		);
 		const updated = await Bun.file(path).text();
 		expect(updated.startsWith(prefix)).toBe(true);
 		expect(updated.endsWith(suffix)).toBe(true);
-		expect(XML.parse(updated)).toMatchObject({ Project: {
+		expect(XML.parse(updated)).toMatchObject({Project: {
 			'@xmlns': 'http://schemas.microsoft.com/developer/msbuild/2003',
 			'PropertyGroup': {
 				Version: target === 'project' ? '1.0.1' : '1.0.0',
 				DependencyVersion: target === 'property' ? '3.0.0' : '2.0.0',
 				Description: 'A & B 🚀 <raw> tail',
 			},
-			'ItemGroup': { PackageReference: {
+			'ItemGroup': {PackageReference: {
 				'@Include': 'External.Lib',
 				'@Version': target === 'property' ? '$(DependencyVersion)' : target === 'dependency' ? '3.0.0' : '2.0.0',
-			} },
+			}},
 			'Target': { Message: { '@Text': 'A & B "quoted"' } },
-		} });
+		}});
 		expect(updated).toContain('<!-- split -->');
 		expect(updated).toContain('<?build keep?>');
 	} finally {
@@ -80,14 +89,16 @@ test.each([
 	try {
 		const adapter = new MsbuildAdapter();
 		const pkg = assertDefined((await Array.fromAsync(adapter.scanPackages(
-			['*.csproj'], undefined, root,
+			['*.csproj'],
+			undefined,
+			root,
 		)))[0]);
 		expect(pkg.version).toBe('1.0.0');
 		await adapter.bumpOwnVersion(pkg, '1.0.1');
-		expect(XML.parse(await Bun.file(path).bytes())).toMatchObject({ Project: { PropertyGroup: {
+		expect(XML.parse(await Bun.file(path).bytes())).toMatchObject({Project: {PropertyGroup: {
 			Version: '1.0.1',
 			Description: 'café',
-		} } });
+		}}});
 	} finally {
 		rmSync(root, {
 			recursive: true,
@@ -104,7 +115,9 @@ test.each(['<Project Unquoted=true><PropertyGroup><Version>1.0.0</Version></Prop
 	try {
 		const adapter = new MsbuildAdapter();
 		const pkg = assertDefined((await Array.fromAsync(adapter.scanPackages(
-			['*.csproj'], undefined, root,
+			['*.csproj'],
+			undefined,
+			root,
 		)))[0]);
 		await Bun.write(path, malformed);
 		const error = await adapter.bumpOwnVersion(pkg, '1.0.1').catch((error: unknown) => error);

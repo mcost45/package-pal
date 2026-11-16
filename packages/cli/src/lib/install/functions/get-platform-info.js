@@ -1,5 +1,6 @@
 import {
-	arch, platform,
+	arch,
+	platform,
 } from 'os';
 
 export const getPlatformInfo = () => {

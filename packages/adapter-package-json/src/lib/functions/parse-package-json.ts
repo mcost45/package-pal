@@ -1,5 +1,6 @@
 import {
-	basename, dirname,
+	basename,
+	dirname,
 } from 'path';
 import type { PackageData } from '@package-pal/core';
 
@@ -28,7 +29,9 @@ export const parsePackageManifest = (text: string): PackageManifest => {
 };
 
 export const packageDataFromManifest = (
-	path: string, text: string, props: PackageManifest,
+	path: string,
+	text: string,
+	props: PackageManifest,
 ): PackageData => ({
 	rawContent: text,
 	path,
@@ -46,7 +49,9 @@ export const serializePackageJson = (manifest: PackageManifest, original: string
 	const indent = /^[\t ]+(?=")/m.exec(original)?.[0] ?? '  ';
 	const newline = original.includes('\r\n') ? '\r\n' : '\n';
 	const text = JSON.stringify(
-		manifest, null, indent,
+		manifest,
+		null,
+		indent,
 	).replaceAll('\n', newline);
 	return text + (original.endsWith('\n') ? newline : '');
 };

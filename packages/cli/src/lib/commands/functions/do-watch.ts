@@ -7,7 +7,10 @@ import { loadWorkspace } from './load-workspace.ts';
 
 export default async function (this: CliContext, flags: Flags) {
 	const {
-		config, rootDir, packageData, packageGraphs,
+		config,
+		rootDir,
+		packageData,
+		packageGraphs,
 	} = await loadWorkspace(flags);
 	closeTerminalInput();
 

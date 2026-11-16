@@ -1,15 +1,22 @@
 import {
-	dirname, join, resolve,
+	dirname,
+	join,
+	resolve,
 } from 'path';
 import { styleText } from 'util';
 import type {
-	Logger, PackageData, PackageFileEditor,
+	Logger,
+	PackageData,
+	PackageFileEditor,
 } from '@package-pal/core';
 import {
-	PackageAdapter, scanPackagePaths,
+	PackageAdapter,
+	scanPackagePaths,
 } from '@package-pal/core';
 import {
-	formatUnknownError, KeyedTaskQueue, normalisePath,
+	formatUnknownError,
+	KeyedTaskQueue,
+	normalisePath,
 } from '@package-pal/util';
 import { semver } from 'bun';
 import {
@@ -51,7 +58,9 @@ export class PackageJsonAdapter extends PackageAdapter {
 	}
 
 	async* scanPackages(
-		patterns: string[], logger?: Logger, cwd?: string,
+		patterns: string[],
+		logger?: Logger,
+		cwd?: string,
 	): AsyncIterable<PackageData> {
 		for await (const path of scanPackagePaths(patterns, cwd)) {
 			const packagePath = join(path, 'package.json');
@@ -62,27 +71,29 @@ export class PackageJsonAdapter extends PackageAdapter {
 				const file = Bun.file(packagePath);
 
 				if (!file.size) {
-					logger?.debug(styleText('dim',
-						`Failed to read package.json in '${dir}' - ${styleText('red', 'File not found or empty')}.`));
+					logger?.debug(styleText('dim', `Failed to read package.json in '${dir}' - ${styleText('red', 'File not found or empty')}.`));
 					continue;
 				}
 
 				const text = await file.text();
 				const packageData = packageDataFromManifest(
-					packagePath, text, parsePackageManifest(text),
+					packagePath,
+					text,
+					parsePackageManifest(text),
 				);
 
 				logger?.debug(styleText('dim', `Successfully read package.json in '${dir}'.`));
 				yield packageData;
 			} catch (e: unknown) {
-				logger?.debug(styleText('dim',
-					`Failed to read package.json in '${dir}' - ${styleText('red', formatUnknownError(e))}.`));
+				logger?.debug(styleText('dim', `Failed to read package.json in '${dir}' - ${styleText('red', formatUnknownError(e))}.`));
 			}
 		}
 	}
 
 	async bumpOwnVersion(
-		packageData: PackageData, newVersion: string, logger?: Logger,
+		packageData: PackageData,
+		newVersion: string,
+		logger?: Logger,
 	): Promise<void> {
 		await this.updateManifest(packageData, (manifest) => {
 			if (manifest.version === newVersion) return false;
@@ -121,8 +132,7 @@ export class PackageJsonAdapter extends PackageAdapter {
 						? depVersion === newVersion
 						: canOptimize && semver.satisfies(newVersion, cleanRange)
 				) {
-					logger?.debug(styleText('dim',
-						`Skipping '${dependentPackageData.name}': ${field} version '${depVersion}' already satisfies '${newVersion}'.`));
+					logger?.debug(styleText('dim', `Skipping '${dependentPackageData.name}': ${field} version '${depVersion}' already satisfies '${newVersion}'.`));
 					continue;
 				}
 
@@ -137,8 +147,7 @@ export class PackageJsonAdapter extends PackageAdapter {
 		});
 	}
 
-	private async updateManifest(packageData: PackageData,
-		update: (manifest: PackageManifest) => boolean): Promise<boolean> {
+	private async updateManifest(packageData: PackageData, update: (manifest: PackageManifest) => boolean): Promise<boolean> {
 		const path = normalisePath(resolve(packageData.path));
 		return this.fileUpdates.run(path, async () => {
 			const raw = await this.editor.read(path);
@@ -147,7 +156,9 @@ export class PackageJsonAdapter extends PackageAdapter {
 			const updated = modified ? serializePackageJson(manifest, raw) : raw;
 			if (modified) await this.editor.write(path, updated);
 			Object.assign(packageData, packageDataFromManifest(
-				packageData.path, updated, manifest,
+				packageData.path,
+				updated,
+				manifest,
 			));
 			return modified;
 		});

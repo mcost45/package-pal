@@ -1,13 +1,18 @@
 import {
-	dirname, join, resolve,
+	dirname,
+	join,
+	resolve,
 } from 'path';
 import { pathToFileURL } from 'url';
 import { assertDefined } from '@package-pal/util';
 import {
-	afterAll, beforeAll,
+	afterAll,
+	beforeAll,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, writePackage,
+	createWorkspace,
+	removeWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { runProcess } from './process.ts';
 
@@ -17,11 +22,9 @@ export const createShellFixture = () => {
 		const root = createWorkspace();
 		workspace = root;
 		await writePackage(root, 'shell-package');
-		await Bun.write(join(root, 'shell-package/print env.ts'),
-			'console.log("PACKAGE_ENV:" + process.env.PP_PACKAGE_NAME + ":" + process.env.PP_PACKAGE_DIR);');
+		await Bun.write(join(root, 'shell-package/print env.ts'), 'console.log("PACKAGE_ENV:" + process.env.PP_PACKAGE_NAME + ":" + process.env.PP_PACKAGE_DIR);');
 		await Bun.write(join(root, 'ppal.config.ts'), 'export default { logLevel: "silent" };');
-		await Bun.write(join(root, 'shell-runner.ts'),
-			`
+		await Bun.write(join(root, 'shell-runner.ts'), `
 import { readPackagePalConfig, getPackageGraphs, getPackageOrder, forEachPackage } from ${JSON.stringify(pathToFileURL(resolve(import.meta.dirname, '../../core/src/index.ts')).href)};
 import { join } from 'path';
 const { config } = await readPackagePalConfig({ overrideConfigPath: join(import.meta.dirname, 'ppal.config.ts') });

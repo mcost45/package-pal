@@ -2,10 +2,13 @@ import { dirname } from 'path';
 import { cwd } from 'process';
 import { styleText } from 'util';
 import {
-	deepMergeDefined, formatSimpleLogObject, noOp,
+	deepMergeDefined,
+	formatSimpleLogObject,
+	noOp,
 } from '@package-pal/util';
 import type {
-	ActivatedConfig, ActivatedConfigAndRootDir,
+	ActivatedConfig,
+	ActivatedConfigAndRootDir,
 } from '../types/activated-config.ts';
 import { getDefaultLogger } from './get-default-logger.ts';
 import { parseConfig } from './parse-config.ts';
@@ -68,7 +71,8 @@ export const loadConfig = async (overrideConfigPath: string | undefined): Promis
 
 	const parsedConfig = await parseConfig(path);
 	const {
-		logger: parsedLogger, ...configValues
+		logger: parsedLogger,
+		...configValues
 	} = parsedConfig;
 	const logger
 		= parsedLogger
@@ -76,17 +80,14 @@ export const loadConfig = async (overrideConfigPath: string | undefined): Promis
 				? defaultConfig.logger
 				: getDefaultLogger(parsedConfig.logLevel));
 	logger.debug(`Successfully loaded config file '${path}'.`);
-	logger.debug(styleText('dim', styleText('bgGray', 'User config:')),
-		`\n${styleText('dim', formatSimpleLogObject(parsedConfig))}`);
+	logger.debug(styleText('dim', styleText('bgGray', 'User config:')), `\n${styleText('dim', formatSimpleLogObject(parsedConfig))}`);
 
-	logger.debug(styleText('dim', styleText('bgGray', 'Default config:')),
-		`\n${styleText('dim', formatSimpleLogObject(defaultConfig))}`);
+	logger.debug(styleText('dim', styleText('bgGray', 'Default config:')), `\n${styleText('dim', formatSimpleLogObject(defaultConfig))}`);
 	const activatedConfig = {
 		...deepMergeDefined(defaultConfig, configValues),
 		logger,
 	};
-	logger.debug(styleText('dim', styleText('bgGray', 'Activated config:')),
-		`\n${styleText('dim', formatSimpleLogObject(activatedConfig))}`);
+	logger.debug(styleText('dim', styleText('bgGray', 'Activated config:')), `\n${styleText('dim', formatSimpleLogObject(activatedConfig))}`);
 
 	return {
 		config: activatedConfig,

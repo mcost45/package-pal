@@ -1,9 +1,14 @@
 import {
-	chmodSync, lstatSync, mkdirSync, mkdtempSync, renameSync,
+	chmodSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	renameSync,
 } from 'fs';
 import { get } from 'https';
 import {
-	join, resolve,
+	join,
+	resolve,
 } from 'path';
 import { pipeline } from 'stream/promises';
 import { x } from 'tar';
@@ -23,7 +28,9 @@ const initialBackoffMs = 500;
  */
 const getResponse = (url, signal) => new Promise((resolveResponse, reject) => {
 	get(
-		url, { signal }, resolveResponse,
+		url,
+		{ signal },
+		resolveResponse,
 	).on('error', reject);
 });
 
@@ -33,7 +40,9 @@ const getResponse = (url, signal) => new Promise((resolveResponse, reject) => {
  * @param {string} directory
  */
 const downloadAndExtract = async (
-	tarballUrl, binExecutableName, directory,
+	tarballUrl,
+	binExecutableName,
+	directory,
 ) => {
 	const controller = new AbortController();
 	const timeout = setTimeout(() => {
@@ -78,7 +87,9 @@ const downloadAndExtract = async (
  * @param {{ binExecutableName: string, targetPackage: string, outputBinDir: string }} options
  */
 export const loadMissingBinary = async ({
-	binExecutableName, targetPackage, outputBinDir,
+	binExecutableName,
+	targetPackage,
+	outputBinDir,
 }) => {
 	const fullName = `@package-pal/${targetPackage}`;
 	/** @type {Record<string, string>} */
@@ -93,7 +104,9 @@ export const loadMissingBinary = async ({
 		try {
 			try {
 				await downloadAndExtract(
-					tarballUrl, binExecutableName, stage,
+					tarballUrl,
+					binExecutableName,
+					stage,
 				);
 			} catch (error) {
 				if (attempt === maxAttempts) throw error;

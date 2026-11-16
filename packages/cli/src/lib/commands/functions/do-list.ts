@@ -3,12 +3,17 @@ import { InvalidArgumentError } from '../../output.ts';
 import type { Flags } from '../list.ts';
 import { generateGraphTree } from './generate-graph-tree.ts';
 import {
-	loadWorkspace, serializePackages,
+	loadWorkspace,
+	serializePackages,
 } from './load-workspace.ts';
 
 export default async (flags: Flags, packageName?: string) => {
 	const {
-		config, rootDir, packageData, packageGraphs, comparePackages,
+		config,
+		rootDir,
+		packageData,
+		packageGraphs,
+		comparePackages,
 	} = await loadWorkspace(flags);
 	if (packageName && !packageGraphs.dependencies.has(packageName)) {
 		throw new InvalidArgumentError(`Package "${packageName}" not found in the workspace.`);
@@ -19,7 +24,10 @@ export default async (flags: Flags, packageName?: string) => {
 		return {
 			direction: flags.reverse ? 'dependencies' : 'dependents',
 			packages: serializePackages(
-				selected ? packageData.filter(pkg => selected.has(pkg.name)) : packageData, packageGraphs, rootDir, comparePackages,
+				selected ? packageData.filter(pkg => selected.has(pkg.name)) : packageData,
+				packageGraphs,
+				rootDir,
+				comparePackages,
 			),
 		};
 	}

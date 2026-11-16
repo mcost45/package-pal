@@ -1,9 +1,13 @@
 import { relative } from 'path';
 import {
-	getPackageGraphs, getPackageOrder, readPackageData, readPackagePalConfig,
+	getPackageGraphs,
+	getPackageOrder,
+	readPackageData,
+	readPackagePalConfig,
 } from '@package-pal/core';
 import type {
-	PackageData, PackageGraphs,
+	PackageData,
+	PackageGraphs,
 } from '@package-pal/core';
 import { assertDefined } from '@package-pal/util';
 import { canUseTerminal } from '../../terminal.ts';
@@ -13,13 +17,17 @@ import { withSpinner } from './with-spinner.ts';
 
 export const loadWorkspace = async (flags: CommonFlags & { reverse?: boolean }) => {
 	const {
-		config: overrideConfigPath, reverse = false,
+		config: overrideConfigPath,
+		reverse = false,
 	} = flags;
 	const {
-		config, rootDir,
+		config,
+		rootDir,
 	} = await readPackagePalConfig({ overrideConfigPath });
 	const adapter = await getAdapter(
-		config.adapter, rootDir, config.logger,
+		config.adapter,
+		rootDir,
+		config.logger,
 	);
 	const scannedPackages = await withSpinner(
 		canUseTerminal(flags) && (config.logLevel === 'debug' || config.logLevel === 'info'),
@@ -56,7 +64,10 @@ export const loadWorkspace = async (flags: CommonFlags & { reverse?: boolean }) 
 };
 
 export const serializePackages = (
-	packages: PackageData[], graphs: PackageGraphs, rootDir: string, comparePackages: (a: string, b: string) => number,
+	packages: PackageData[],
+	graphs: PackageGraphs,
+	rootDir: string,
+	comparePackages: (a: string, b: string) => number,
 ) => packages.map(pkg => ({
 	name: pkg.name,
 	version: pkg.version ?? null,

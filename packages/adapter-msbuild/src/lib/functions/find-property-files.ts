@@ -1,13 +1,17 @@
 import { readdir } from 'fs/promises';
 import {
-	dirname, join, resolve,
+	dirname,
+	join,
+	resolve,
 } from 'path';
 import {
-	normalisePath, getCachedPromise,
+	normalisePath,
+	getCachedPromise,
 } from '@package-pal/util';
 import { collectPropertiesFromDom } from './collect-properties.ts';
 import {
-	decodeXml, parseProject,
+	decodeXml,
+	parseProject,
 } from './xml.ts';
 
 export const findAndParsePropertyFilesUpward = async (
@@ -29,7 +33,9 @@ export const findAndParsePropertyFilesUpward = async (
 		try {
 			const directory = currentDir;
 			const files = await getCachedPromise(
-				directoryPropertyFilesCache, directory, async () => {
+				directoryPropertyFilesCache,
+				directory,
+				async () => {
 					const allFiles = (await readdir(directory)).sort();
 					const files: string[] = [];
 					for (const file of allFiles) {
@@ -50,7 +56,9 @@ export const findAndParsePropertyFilesUpward = async (
 			for (const fullPath of files) {
 				const normalizedPath = normalisePath(fullPath);
 				const fileProps = await getCachedPromise(
-					propertyFileCache, normalizedPath, async () => {
+					propertyFileCache,
+					normalizedPath,
+					async () => {
 						const fileProps = new Map<string, string>();
 						const fileObj = Bun.file(fullPath);
 						if (await fileObj.exists()) {
@@ -64,7 +72,9 @@ export const findAndParsePropertyFilesUpward = async (
 								}
 							>();
 							collectPropertiesFromDom(
-								dom, normalizedPath, tempMap,
+								dom,
+								normalizedPath,
+								tempMap,
 							);
 							for (const [key, prop] of tempMap) {
 								fileProps.set(key, prop.value);

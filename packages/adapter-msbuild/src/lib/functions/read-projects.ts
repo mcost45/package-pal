@@ -1,11 +1,14 @@
 import type { Logger } from '@package-pal/core';
 import {
-	normalisePath, formatUnknownError, runAsync,
+	normalisePath,
+	formatUnknownError,
+	runAsync,
 } from '@package-pal/util';
 import type { XML } from 'bun';
 import { resolveMsbuildName } from './resolve-msbuild-name.ts';
 import {
-	decodeXml, parseProject,
+	decodeXml,
+	parseProject,
 } from './xml.ts';
 
 export interface ProjectFileEntry {

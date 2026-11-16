@@ -1,5 +1,6 @@
 import {
-	basename, extname,
+	basename,
+	extname,
 } from 'path';
 import type { ConfigValidationResult } from '../types/config-validation-result.ts';
 import { SupportedConfigType } from '../types/supported-config-type.ts';

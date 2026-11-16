@@ -44,7 +44,9 @@ export const getChangeLogic = (
 		const circularPackages = new Set(packageOrder.circular);
 		const remainingSubgraph = new Map([...changedPackageSubgraph].filter(([name]) => circularPackages.has(name)));
 		const remainingOrder = generateTopologicalSortedGroups(
-			remainingSubgraph, logger, true,
+			remainingSubgraph,
+			logger,
+			true,
 		);
 		changedPackageProcessOrder.push(...remainingOrder.groups);
 		if (remainingOrder.circular.length) changedPackageProcessOrder.push(remainingOrder.circular);
@@ -53,7 +55,9 @@ export const getChangeLogic = (
 	const isSubgraphOfPrevious = !!lastProcessedSubgraph && isSubgraph(lastProcessedSubgraph, changedPackageSubgraph);
 	const isDisjointFromPrevious = !lastProcessedSubgraph || (!isSubgraphOfPrevious && isDisjoint(lastProcessedSubgraph, changedPackageSubgraph));
 	const isRankedGreaterThanOrEqualToPrevious = !!lastProcessedSubgraph && !isSubgraphOfPrevious && isRankedGreaterThanOrEqual(
-		lastProcessedSubgraph, changedPackageSubgraph, packageRankings,
+		lastProcessedSubgraph,
+		changedPackageSubgraph,
+		packageRankings,
 	);
 
 	logger?.debug(styleText('dim', `Changes are subgraph of previous: ${isSubgraphOfPrevious.toString()}.`));

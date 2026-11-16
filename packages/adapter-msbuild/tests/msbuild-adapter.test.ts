@@ -2,10 +2,15 @@ import { join } from 'path';
 import { noOp } from '@package-pal/util';
 import { XML } from 'bun';
 import {
-	afterEach, beforeEach, expect, test,
+	afterEach,
+	beforeEach,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, scanProject,
+	createWorkspace,
+	removeWorkspace,
+	scanProject,
 } from './fixtures.ts';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
@@ -30,17 +35,16 @@ test.each([
 	expect((await scanProject(adapter, root)).name).toBe(expected);
 });
 
-test.each(['../Other/Other.csproj', '..\\Other\\Other.csproj'])('Resolves project reference %s to its declared package name',
-	async (reference) => {
-		await Bun.write(join(root, 'Other/Other.csproj'),
-			'<Project><PropertyGroup><PackageId>Referenced.Package</PackageId></PropertyGroup></Project>');
-		await Bun.write(join(root, 'Consumer/Consumer.csproj'),
-			'<Project><ItemGroup><ProjectReference Include="' + reference + '"/></ItemGroup></Project>');
-		const pkg = await scanProject(
-			adapter, root, 'Consumer/Consumer.csproj',
-		);
-		expect(pkg.localDependencies).toEqual(['Referenced.Package']);
-	});
+test.each(['../Other/Other.csproj', '..\\Other\\Other.csproj'])('Resolves project reference %s to its declared package name', async (reference) => {
+	await Bun.write(join(root, 'Other/Other.csproj'), '<Project><PropertyGroup><PackageId>Referenced.Package</PackageId></PropertyGroup></Project>');
+	await Bun.write(join(root, 'Consumer/Consumer.csproj'), '<Project><ItemGroup><ProjectReference Include="' + reference + '"/></ItemGroup></Project>');
+	const pkg = await scanProject(
+		adapter,
+		root,
+		'Consumer/Consumer.csproj',
+	);
+	expect(pkg.localDependencies).toEqual(['Referenced.Package']);
+});
 
 test('Discovers package references declared with Include and Update', async () => {
 	await writeProject('<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3"/><PackageReference Update="Internal.Package" Version="1.2.3"/></ItemGroup></Project>');
@@ -67,13 +71,13 @@ test.each([
 test('Inserts a version into an unconditional property group', async () => {
 	await writeProject('<Project><PropertyGroup Condition="Debug"><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>');
 	await adapter.bumpOwnVersion(await scanProject(adapter, root), '1.1.0');
-	expect(XML.parse(await readProject())).toMatchObject({ Project: { PropertyGroup: [{
+	expect(XML.parse(await readProject())).toMatchObject({Project: {PropertyGroup: [{
 		'@Condition': 'Debug',
 		'TargetFramework': 'net8.0',
 	}, {
 		TargetFramework: 'net8.0',
 		Version: '1.1.0',
-	}] } });
+	}]}});
 });
 
 test.each([[
@@ -85,14 +89,16 @@ test.each([[
 	'1.2.0',
 	'',
 ]])('Bumps a split project version to %s', async (
-	version, prefix, suffix,
+	version,
+	prefix,
+	suffix,
 ) => {
 	await writeProject('<Project><PropertyGroup><VersionPrefix>1.0.0</VersionPrefix><VersionSuffix>alpha</VersionSuffix></PropertyGroup></Project>');
 	await adapter.bumpOwnVersion(await scanProject(adapter, root), version);
-	expect(XML.parse(await readProject())).toMatchObject({ Project: { PropertyGroup: {
+	expect(XML.parse(await readProject())).toMatchObject({Project: {PropertyGroup: {
 		VersionPrefix: prefix,
 		VersionSuffix: suffix,
-	} } });
+	}}});
 });
 
 test('Preserves conditional version overrides while changing the unconditional version', async () => {
@@ -132,18 +138,20 @@ test.each([
 	'$(UnresolvedVersion)',
 	'1.*',
 	'[1.0,2.0)',
-])('Preserves unsupported or unresolved dependency version %s',
-	async (version) => {
-		const raw
-			= '<Project><ItemGroup><PackageReference Include="Dep" Version="'
-				+ version
-				+ '"/></ItemGroup></Project>';
-		await writeProject(raw);
-		expect(await adapter.bumpDependencyVersion(
-			await scanProject(adapter, root), 'Dep', '1.1.0', true,
-		)).toBe(false);
-		expect(await readProject()).toBe(raw);
-	});
+])('Preserves unsupported or unresolved dependency version %s', async (version) => {
+	const raw
+		= '<Project><ItemGroup><PackageReference Include="Dep" Version="'
+			+ version
+			+ '"/></ItemGroup></Project>';
+	await writeProject(raw);
+	expect(await adapter.bumpDependencyVersion(
+		await scanProject(adapter, root),
+		'Dep',
+		'1.1.0',
+		true,
+	)).toBe(false);
+	expect(await readProject()).toBe(raw);
+});
 
 test('Matches dependency names literally when they contain special characters', async () => {
 	await writeProject('<Project><ItemGroup><PackageReference Include="My.Dependency+Special(Name)" Version="1.0.0"/><PackageReference Include="Other" Version="1.0.0"/></ItemGroup></Project>');
@@ -153,21 +161,24 @@ test('Matches dependency names literally when they contain special characters', 
 		'1.1.0',
 		true,
 	);
-	expect(XML.parse(await readProject())).toMatchObject({ Project: { ItemGroup: { PackageReference: [{
+	expect(XML.parse(await readProject())).toMatchObject({Project: {ItemGroup: {PackageReference: [{
 		'@Include': 'My.Dependency+Special(Name)',
 		'@Version': '1.1.0',
 	}, {
 		'@Include': 'Other',
 		'@Version': '1.0.0',
-	}] } } });
+	}]}}});
 });
 
 test('Updates every conditional declaration of a dependency', async () => {
 	await writeProject('<Project><ItemGroup><PackageReference Include="Dep" Version="1.0.0" Condition="Debug"/><PackageReference Include="Dep" Version="1.0.0" Condition="Release"/></ItemGroup></Project>');
 	await adapter.bumpDependencyVersion(
-		await scanProject(adapter, root), 'Dep', '1.1.0', true,
+		await scanProject(adapter, root),
+		'Dep',
+		'1.1.0',
+		true,
 	);
-	expect(XML.parse(await readProject())).toMatchObject({ Project: { ItemGroup: { PackageReference: [{
+	expect(XML.parse(await readProject())).toMatchObject({Project: {ItemGroup: {PackageReference: [{
 		'@Include': 'Dep',
 		'@Version': '1.1.0',
 		'@Condition': 'Debug',
@@ -175,13 +186,16 @@ test('Updates every conditional declaration of a dependency', async () => {
 		'@Include': 'Dep',
 		'@Version': '1.1.0',
 		'@Condition': 'Release',
-	}] } } });
+	}]}}});
 });
 
 test('Writes XML special characters as decoded dependency version values', async () => {
 	await writeProject('<Project><ItemGroup><PackageReference Include="Dep" Version="1.0.0"/></ItemGroup></Project>');
 	await adapter.bumpDependencyVersion(
-		await scanProject(adapter, root), 'Dep', '1.1.0-alpha<>&"\'', true,
+		await scanProject(adapter, root),
+		'Dep',
+		'1.1.0-alpha<>&"\'',
+		true,
 	);
 	expect(XML.parse(await readProject())).toMatchObject({ Project: { ItemGroup: { PackageReference: { '@Version': '1.1.0-alpha<>&"\'' } } } });
 });
@@ -208,13 +222,18 @@ test.each([
 		'workspace:^1.1.0',
 	],
 ])('Updates dependency version %s with exact=%s to %s', async (
-	version, exact, expected,
+	version,
+	exact,
+	expected,
 ) => {
 	await writeProject('<Project><ItemGroup><PackageReference Include="Dep" Version="'
 		+ version
 		+ '"/></ItemGroup></Project>');
 	await adapter.bumpDependencyVersion(
-		await scanProject(adapter, root), 'Dep', '1.1.0', exact,
+		await scanProject(adapter, root),
+		'Dep',
+		'1.1.0',
+		exact,
 	);
 	expect(XML.parse(await readProject())).toMatchObject({ Project: { ItemGroup: { PackageReference: { '@Version': expected } } } });
 });
@@ -223,7 +242,11 @@ test('Reports the old and new dependency versions through the configured logger'
 	await writeProject('<Project><ItemGroup><PackageReference Include="Dep" Version="1.0.0"/><PackageVersion Include="Dep" Version="2.0.0"/></ItemGroup></Project>');
 	const messages: unknown[] = [];
 	await adapter.bumpDependencyVersion(
-		await scanProject(adapter, root), 'Dep', '1.1.0', true, {
+		await scanProject(adapter, root),
+		'Dep',
+		'1.1.0',
+		true,
+		{
 			debug: noOp,
 			info: (message) => {
 				messages.push(message);

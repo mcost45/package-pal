@@ -40,7 +40,10 @@ export const readPackageData = async (options: GetPackageDataOptions): Promise<P
 		? options.config.packages
 		: [options.config.packages];
 	return loadPackages(
-		options.rootDir, packagePatterns, options.adapter, options.config.logger,
+		options.rootDir,
+		packagePatterns,
+		options.adapter,
+		options.config.logger,
 	);
 };
 

@@ -3,7 +3,8 @@ import { Shell } from '../../types/shell.ts';
 import type { TextProcessor } from '../types/text-processor.ts';
 import { getShell } from './get-shell.ts';
 import {
-	parsePsShellFlags, PowerShellCommandType,
+	parsePsShellFlags,
+	PowerShellCommandType,
 } from './parse-ps-shell-flags.ts';
 import { createClixmlStripper } from './strip-clixml.ts';
 
@@ -32,7 +33,9 @@ export const getCommandsForShell = (shellCommand: string): ShellCommands => {
 		case Shell.pwsh:
 		case Shell.powershell:
 			const {
-				flags, command, type,
+				flags,
+				command,
+				type,
 			} = parsePsShellFlags(shellCommand);
 
 			if (type === PowerShellCommandType.Encoded) {

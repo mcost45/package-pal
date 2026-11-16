@@ -1,16 +1,29 @@
 import {
-	copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
 } from 'fs';
 import {
-	readdir, stat,
+	readdir,
+	stat,
 } from 'fs/promises';
 import {
-	basename, dirname, join, relative, resolve,
+	basename,
+	dirname,
+	join,
+	relative,
+	resolve,
 } from 'path';
 import { $ } from 'bun';
 
 const patchDeps = (
-	catalogVersions: Map<string, string>, workspaceVersions: Map<string, string>, packageVersion: string, deps?: Record<string, string>,
+	catalogVersions: Map<string, string>,
+	workspaceVersions: Map<string, string>,
+	packageVersion: string,
+	deps?: Record<string, string>,
 ) => {
 	if (!deps) {
 		return undefined;
@@ -45,7 +58,9 @@ const patchDeps = (
 };
 
 const patchScriptPaths = (
-	command: string, sourceDir: string, destDir: string,
+	command: string,
+	sourceDir: string,
+	destDir: string,
 ): string => {
 	const parts = command.split(' ');
 	const newParts = parts.map((part) => {
@@ -231,7 +246,9 @@ for (const field of fieldsToCopy) {
 		for (const [scriptName, scriptCommand] of Object.entries(sourcePackage.scripts)) {
 			if (keepScripts.has(scriptName)) {
 				filteredScripts[scriptName] = patchScriptPaths(
-					scriptCommand as string, packagePath, rootDist,
+					scriptCommand as string,
+					packagePath,
+					rootDist,
 				);
 			}
 		}
@@ -242,29 +259,47 @@ for (const field of fieldsToCopy) {
 	}
 }
 
+const outPackageVersion = outPackage.version as string;
+const outPackageDeps = outPackage.dependencies as Record<string, string> | undefined;
 outPackage.dependencies = patchDeps(
-	catalogVersions, workspaceVersions, outPackage.version as string, outPackage.dependencies as Record<string, string> | undefined,
+	catalogVersions,
+	workspaceVersions,
+	outPackageVersion,
+	outPackageDeps,
 );
 outPackage.peerDependencies = patchDeps(
-	catalogVersions, workspaceVersions, outPackage.version as string, outPackage.peerDependencies as Record<string, string> | undefined,
+	catalogVersions,
+	workspaceVersions,
+	outPackageVersion,
+	outPackageDeps,
 );
 outPackage.devDependencies = patchDeps(
-	catalogVersions, workspaceVersions, outPackage.version as string, outPackage.devDependencies as Record<string, string> | undefined,
+	catalogVersions,
+	workspaceVersions,
+	outPackageVersion,
+	outPackageDeps,
 );
 outPackage.optionalDependencies = patchDeps(
-	catalogVersions, workspaceVersions, outPackage.version as string, outPackage.optionalDependencies as Record<string, string> | undefined,
+	catalogVersions,
+	workspaceVersions,
+	outPackageVersion,
+	outPackageDeps,
 );
 
 if (sourcePackage.exports) {
-	outPackage.exports = { '.': {
+	outPackage.exports = {'.': {
 		import: './index.js',
 		types: './index.d.ts',
-	} };
+	}};
 }
 
 writeFileSync(join(rootDist, 'package.json'), JSON.stringify(
-	outPackage, null, 2,
+	outPackage,
+	null,
+	2,
 ));
 console.log(`Wrote ${join(
-	'dist', packageName, 'package.json',
+	'dist',
+	packageName,
+	'package.json',
 )}.`);

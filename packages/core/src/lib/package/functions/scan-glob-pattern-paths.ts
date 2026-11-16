@@ -1,10 +1,11 @@
 import { normalisePath } from '@package-pal/util';
 import type { GlobScanOptions } from 'bun';
 import {
-	$, Glob,
+	$,
+	Glob,
 } from 'bun';
 
-export const scanGlobPatternPaths = (patterns: string[], options?: GlobScanOptions): AsyncIterable<string> => ({ async* [Symbol.asyncIterator]() {
+export const scanGlobPatternPaths = (patterns: string[], options?: GlobScanOptions): AsyncIterable<string> => ({async* [Symbol.asyncIterator]() {
 	const expandedPatterns = Array.from(new Set(patterns.flatMap(pattern => $.braces(pattern))));
 	if (expandedPatterns.length === 0) {
 		return;
@@ -38,4 +39,4 @@ export const scanGlobPatternPaths = (patterns: string[], options?: GlobScanOptio
 	for (const [_, path] of sortedPaths) {
 		yield path;
 	}
-} });
+}});

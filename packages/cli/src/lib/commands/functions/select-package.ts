@@ -1,6 +1,7 @@
 import { relative } from 'path';
 import {
-	autocomplete, select,
+	autocomplete,
+	select,
 } from '@clack/prompts';
 import type { PackageData } from '@package-pal/core';
 import { getTerminalInput } from '../../terminal-input.ts';
@@ -10,7 +11,9 @@ const minOptionsForSearch = 4;
 export const selectPackage = (packageData: PackageData[], rootDir: string): Promise<string | symbol> => {
 	const message = 'Select a package';
 	const options = packageData.map(({
-		name, version, path,
+		name,
+		version,
+		path,
 	}) => ({
 		label: name,
 		value: name,

@@ -3,10 +3,15 @@ import { join } from 'path';
 import type { PackageData } from '@package-pal/core';
 import { assertDefined } from '@package-pal/util';
 import {
-	describe, test, expect, afterEach, beforeEach,
+	describe,
+	test,
+	expect,
+	afterEach,
+	beforeEach,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace,
+	createWorkspace,
+	removeWorkspace,
 } from './fixtures.ts';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
@@ -24,64 +29,68 @@ describe('Property-backed versions', () => {
 		removeWorkspace(tempDir);
 	});
 
-	test.each([false, true])('Retains package edit metadata across independent scans (concurrent=%s)',
-		async (concurrent) => {
-			const adapter = new MsbuildAdapter();
-			const project = join(tempDir, 'a/A/A.csproj');
-			const props = join(tempDir, 'a/Directory.Build.props');
-			await Bun.write(project,
-				'<Project><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
-			await Bun.write(props,
-				'<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
-			await Bun.write(join(tempDir, 'b/B/B.csproj'),
-				'<Project><PropertyGroup><Version>3.0.0</Version></PropertyGroup></Project>');
-			const first = Array.fromAsync(adapter.scanPackages(
-				['a/A/A.csproj'], undefined, tempDir,
+	test.each([false, true])('Retains package edit metadata across independent scans (concurrent=%s)', async (concurrent) => {
+		const adapter = new MsbuildAdapter();
+		const project = join(tempDir, 'a/A/A.csproj');
+		const props = join(tempDir, 'a/Directory.Build.props');
+		await Bun.write(project, '<Project><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
+		await Bun.write(props, '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
+		await Bun.write(join(tempDir, 'b/B/B.csproj'), '<Project><PropertyGroup><Version>3.0.0</Version></PropertyGroup></Project>');
+		const first = Array.fromAsync(adapter.scanPackages(
+			['a/A/A.csproj'],
+			undefined,
+			tempDir,
+		));
+		const packages = concurrent
+			? (
+					await Promise.all([first, Array.fromAsync(adapter.scanPackages(
+						['b/B/B.csproj'],
+						undefined,
+						tempDir,
+					))])
+				)[0]
+			: await first;
+		if (!concurrent)
+			await Array.fromAsync(adapter.scanPackages(
+				['b/B/B.csproj'],
+				undefined,
+				tempDir,
 			));
-			const packages = concurrent
-				? (
-						await Promise.all([first, Array.fromAsync(adapter.scanPackages(
-							['b/B/B.csproj'], undefined, tempDir,
-						))])
-					)[0]
-				: await first;
-			if (!concurrent)
-				await Array.fromAsync(adapter.scanPackages(
-					['b/B/B.csproj'], undefined, tempDir,
-				));
-			const pkg = assertDefined(packages[0]);
-			await adapter.bumpOwnVersion(pkg, '2.0.0');
-			expect(await Bun.file(props).text()).toContain('<LibVersion>2.0.0</LibVersion>');
-			expect(await Bun.file(project).text()).toContain('<Version>$(LibVersion)</Version>');
-		});
+		const pkg = assertDefined(packages[0]);
+		await adapter.bumpOwnVersion(pkg, '2.0.0');
+		expect(await Bun.file(props).text()).toContain('<LibVersion>2.0.0</LibVersion>');
+		expect(await Bun.file(project).text()).toContain('<Version>$(LibVersion)</Version>');
+	});
 
 	test.each([
 		'<Version>1.0.0</Version>',
 		'<VersionPrefix>1.0.0</VersionPrefix>',
 		'',
-	])('Bumping a project preserves dependency version metadata (%s)',
-		async (versionProperty) => {
-			const adapter = new MsbuildAdapter();
-			const projPath = join(tempDir, 'src/MyLib/MyLib.csproj');
-			const dependency
-				= '<PackageReference Include="External.Lib"><Version>5.0.0</Version></PackageReference>';
-			await Bun.write(projPath,
-				`<Project><ItemGroup>${dependency}</ItemGroup><PropertyGroup>${versionProperty}</PropertyGroup></Project>`);
-			const packages = await Array.fromAsync(adapter.scanPackages(
-				['src/MyLib/MyLib.csproj'], undefined, tempDir,
-			));
-			const pkg = assertDefined(packages[0]);
+	])('Bumping a project preserves dependency version metadata (%s)', async (versionProperty) => {
+		const adapter = new MsbuildAdapter();
+		const projPath = join(tempDir, 'src/MyLib/MyLib.csproj');
+		const dependency
+			= '<PackageReference Include="External.Lib"><Version>5.0.0</Version></PackageReference>';
+		await Bun.write(projPath, `<Project><ItemGroup>${dependency}</ItemGroup><PropertyGroup>${versionProperty}</PropertyGroup></Project>`);
+		const packages = await Array.fromAsync(adapter.scanPackages(
+			['src/MyLib/MyLib.csproj'],
+			undefined,
+			tempDir,
+		));
+		const pkg = assertDefined(packages[0]);
 
-			expect(pkg.version).toBe('1.0.0');
-			await adapter.bumpOwnVersion(pkg, '1.0.1');
+		expect(pkg.version).toBe('1.0.0');
+		await adapter.bumpOwnVersion(pkg, '1.0.1');
 
-			const updated = await Bun.file(projPath).text();
-			expect(updated).toContain(dependency);
-			const reread = await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				['src/MyLib/MyLib.csproj'], undefined, tempDir,
-			));
-			expect(reread[0]?.version).toBe('1.0.1');
-		});
+		const updated = await Bun.file(projPath).text();
+		expect(updated).toContain(dependency);
+		const reread = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+			['src/MyLib/MyLib.csproj'],
+			undefined,
+			tempDir,
+		));
+		expect(reread[0]?.version).toBe('1.0.1');
+	});
 
 	test('Successfully resolves versions backed by external and local MSBuild properties', async () => {
 		const adapter = new MsbuildAdapter();
@@ -111,7 +120,9 @@ describe('Property-backed versions', () => {
 		// Run scanning with relative glob pattern and cwd
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/MyLib/MyLib.csproj'], undefined, tempDir,
+			['src/MyLib/MyLib.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}
@@ -132,19 +143,22 @@ describe('Property-backed versions', () => {
 			const projPath = join(tempDir, 'src/MyConsumer/MyConsumer.csproj');
 			const cpmPath = join(tempDir, 'src/Directory.Packages.props');
 			const property = '<LibVersion>2.0.0</LibVersion>';
-			await Bun.write(projPath,
-				`<Project><PropertyGroup><Version>1.0.0</Version>${location === 'project' ? property : ''}</PropertyGroup><ItemGroup><PackageReference Include="MyLib"${location === 'project' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`);
+			await Bun.write(projPath, `<Project><PropertyGroup><Version>1.0.0</Version>${location === 'project' ? property : ''}</PropertyGroup><ItemGroup><PackageReference Include="MyLib"${location === 'project' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`);
 			if (location === 'cpm') {
-				await Bun.write(cpmPath,
-					`<Project><PropertyGroup>${property}</PropertyGroup><ItemGroup><PackageVersion Include="MyLib" Version="$(LibVersion)"/></ItemGroup></Project>`);
+				await Bun.write(cpmPath, `<Project><PropertyGroup>${property}</PropertyGroup><ItemGroup><PackageVersion Include="MyLib" Version="$(LibVersion)"/></ItemGroup></Project>`);
 			}
 			const packages = await Array.fromAsync(adapter.scanPackages(
-				['src/MyConsumer/MyConsumer.csproj'], undefined, tempDir,
+				['src/MyConsumer/MyConsumer.csproj'],
+				undefined,
+				tempDir,
 			));
 			const pkg = assertDefined(packages[0]);
 
 			await adapter.bumpDependencyVersion(
-				pkg, 'MyLib', '3.0.0', true,
+				pkg,
+				'MyLib',
+				'3.0.0',
+				true,
 			);
 			await adapter.bumpOwnVersion(pkg, '1.0.1');
 
@@ -182,7 +196,9 @@ describe('Property-backed versions', () => {
 		// Run scanning first to populate property cache
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/MyLib/MyLib.csproj'], undefined, tempDir,
+			['src/MyLib/MyLib.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}
@@ -257,7 +273,10 @@ describe('Property-backed versions', () => {
 		if (consumerPackageData) {
 			// Bump dependency MyLib in MyConsumer
 			const success = await adapter.bumpDependencyVersion(
-				consumerPackageData, 'MyLib', '6.0.0', true,
+				consumerPackageData,
+				'MyLib',
+				'6.0.0',
+				true,
 			);
 			expect(success).toBe(true);
 
@@ -302,7 +321,9 @@ describe('Property-backed versions', () => {
 		// Run scanning with relative glob pattern and cwd
 		const packages: PackageData[] = [];
 		for await (const pkg of adapter.scanPackages(
-			['src/MyLib_Casing.csproj'], undefined, tempDir,
+			['src/MyLib_Casing.csproj'],
+			undefined,
+			tempDir,
 		)) {
 			packages.push(pkg);
 		}

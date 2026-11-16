@@ -1,11 +1,16 @@
 import { mkdtempSync } from 'fs';
 import { rm } from 'fs/promises';
 import {
-	delimiter, dirname, join, resolve, sep,
+	delimiter,
+	dirname,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import { setTimeout as delay } from 'timers/promises';
 import {
-	runProcess, startProcess,
+	runProcess,
+	startProcess,
 } from './process.ts';
 
 export const createWorkspace = () => mkdtempSync(join(import.meta.dirname, 'temp-cli-'));
@@ -68,16 +73,19 @@ export const writePackage = (
 	version = '1.0.0',
 	dependencies: Record<string, string> = {},
 ) => Bun.write(join(
-	root, name, 'package.json',
-),
-JSON.stringify({
+	root,
+	name,
+	'package.json',
+), JSON.stringify({
 	name,
 	version,
 	dependencies,
 }));
 
 export const startCli = (
-	root: string, args: string[], env: Record<string, string | undefined> = {},
+	root: string,
+	args: string[],
+	env: Record<string, string | undefined> = {},
 ) => startProcess([
 	process.execPath,
 	resolve(import.meta.dirname, '../src/index.ts'),
@@ -92,7 +100,9 @@ export const startCli = (
 
 // Exercise real Clack key handling in an isolated child without requiring a PTY.
 export const startInteractiveCli = (
-	root: string, args: string[], env: Record<string, string | undefined> = {},
+	root: string,
+	args: string[],
+	env: Record<string, string | undefined> = {},
 ) => startProcess([
 	process.execPath,
 	'--preload',
@@ -111,7 +121,9 @@ export const startInteractiveCli = (
 });
 
 export const runCli = async (
-	root: string, args: string[], env?: Record<string, string | undefined>,
+	root: string,
+	args: string[],
+	env?: Record<string, string | undefined>,
 ) => runProcess([
 	process.execPath,
 	resolve(import.meta.dirname, '../src/index.ts'),

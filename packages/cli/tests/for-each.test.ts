@@ -1,9 +1,15 @@
 import { join } from 'path';
 import {
-	afterAll, beforeAll, expect, test,
+	afterAll,
+	beforeAll,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, runCli, writePackage,
+	createWorkspace,
+	removeWorkspace,
+	runCli,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
@@ -15,9 +21,12 @@ beforeAll(async () => {
 afterAll(() => removeWorkspace(root));
 
 test.concurrent(
-	'Rejects malformed concurrency with an actionable CLI error', async () => {
+	'Rejects malformed concurrency with an actionable CLI error',
+	async () => {
 		const {
-			code, stderr, stdout,
+			code,
+			stderr,
+			stdout,
 		} = await runCli(root, [
 			'for-each',
 			'--concurrency',
@@ -27,7 +36,8 @@ test.concurrent(
 		expect(code).toBe(2);
 		expect(stderr).toContain('Concurrency must be a positive integer.');
 		expect(stdout).not.toContain('SHOULD_NOT_RUN');
-	}, integrationTestTimeoutMs,
+	},
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -36,11 +46,14 @@ test.concurrent.each([
 	137,
 	143,
 ])(
-	'Preserves command exit %s as the CLI exit code', async (exitCode) => {
+	'Preserves command exit %s as the CLI exit code',
+	async (exitCode) => {
 		const {
-			code, stderr,
+			code,
+			stderr,
 		} = await runCli(root, ['for-each', 'exit ' + exitCode.toString()]);
 		expect(code).toBe(exitCode);
 		expect(stderr).toContain('failed with exit code ' + exitCode.toString());
-	}, integrationTestTimeoutMs,
+	},
+	integrationTestTimeoutMs,
 );

@@ -21,7 +21,7 @@
 		"bin"
 	],
 	"dependencies": {
-		"tar": "^7.5.22"
+		"tar": "^7.5.23"
 	},
 	"devDependencies": {
 		"@clack/prompts": "^1.9.0",

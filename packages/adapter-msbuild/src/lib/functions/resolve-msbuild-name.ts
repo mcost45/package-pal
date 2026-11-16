@@ -1,9 +1,11 @@
 import {
-	basename, extname,
+	basename,
+	extname,
 } from 'path';
 import type { XML } from 'bun';
 import {
-	elementText, properties,
+	elementText,
+	properties,
 } from './xml.ts';
 
 export const resolveMsbuildName = (path: string, root: XML.Node): string => {

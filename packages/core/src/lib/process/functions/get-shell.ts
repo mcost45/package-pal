@@ -1,7 +1,8 @@
 import { userInfo } from 'os';
 import { basename } from 'path';
 import {
-	platform, env,
+	platform,
+	env,
 } from 'process';
 import { Shell } from '../../types/shell.ts';
 

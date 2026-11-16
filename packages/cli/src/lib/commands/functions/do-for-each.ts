@@ -1,8 +1,10 @@
 import {
-	dirname, relative,
+	dirname,
+	relative,
 } from 'path';
 import {
-	forEachPackage, getPackageExecutionGroups,
+	forEachPackage,
+	getPackageExecutionGroups,
 } from '@package-pal/core';
 import { assertDefined } from '@package-pal/util';
 import { closeTerminalInput } from '../../terminal-input.ts';
@@ -11,7 +13,11 @@ import { loadWorkspace } from './load-workspace.ts';
 
 export default async (flags: Flags, rawCommand: string) => {
 	const {
-		config, rootDir, packageData, packageGraphs, packageOrder,
+		config,
+		rootDir,
+		packageData,
+		packageGraphs,
+		packageOrder,
 	} = await loadWorkspace(flags);
 	closeTerminalInput();
 	if (flags.dryRun) {

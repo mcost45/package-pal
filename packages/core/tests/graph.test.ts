@@ -1,11 +1,17 @@
 import {
-	mkdtempSync, rmSync,
+	mkdtempSync,
+	rmSync,
 } from 'fs';
 import {
-	join, resolve, sep,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import {
-	afterAll, beforeAll, expect, test,
+	afterAll,
+	beforeAll,
+	expect,
+	test,
 } from 'bun:test';
 import {
 	dfsTraverseGraph,
@@ -37,7 +43,9 @@ const graphs = (dependencies: Readonly<Record<string, readonly string[] | undefi
 		name,
 		localDependencies: [...(localDependencies ?? [])],
 		path: join(
-			root, name, 'package.json',
+			root,
+			name,
+			'package.json',
 		),
 		dir: name,
 		rawContent: '',
@@ -93,7 +101,8 @@ test.each([{
 	dependencies: { A: ['A'] },
 	members: ['A'],
 }])('Reports a closed cycle involving $members', ({
-	dependencies, members,
+	dependencies,
+	members,
 }) => {
 	const packageGraphs = graphs(dependencies);
 	const packageOrder = getPackageOrder({

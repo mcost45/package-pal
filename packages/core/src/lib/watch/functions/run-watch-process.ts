@@ -1,5 +1,7 @@
 import {
-	getDeferredPromise, getStringMatcher, noOp,
+	getDeferredPromise,
+	getStringMatcher,
+	noOp,
 } from '@package-pal/util';
 import type { ValueOf } from '@package-pal/util';
 import type { ActivatedWatchConfig } from '../../configuration/types/activated-config.ts';
@@ -74,7 +76,9 @@ export const runWatchProcess = async (
 		if (state.phase === WorkerPhase.Ready || state.phase === WorkerPhase.Completed) barrier.resolve();
 	};
 	signal.addEventListener(
-		'abort', cancel, { once: true },
+		'abort',
+		cancel,
+		{ once: true },
 	);
 	if (isCancelled()) cancel();
 	const completion = runSubprocess({

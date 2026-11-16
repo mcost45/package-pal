@@ -1,10 +1,11 @@
 import { existsSync } from 'fs';
 import {
-	dirname, join, resolve,
+	dirname,
+	join,
+	resolve,
 } from 'path';
 
-export const findCpmFile = (projectPath: string,
-	cache?: Map<string, string | null>): string | undefined => {
+export const findCpmFile = (projectPath: string, cache?: Map<string, string | null>): string | undefined => {
 	let currentDir = dirname(resolve(projectPath));
 	const visitedDirs: string[] = [];
 

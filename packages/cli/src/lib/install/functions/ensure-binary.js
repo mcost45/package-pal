@@ -21,7 +21,10 @@ export const ensureBinary = async ({
 	outputBinDir,
 }) => {
 	const cachedPath = join(
-		outputBinDir, 'source', 'bin', binExecutableName,
+		outputBinDir,
+		'source',
+		'bin',
+		binExecutableName,
 	);
 	for (const candidate of [{
 		source: BinarySource.Installed,
@@ -46,7 +49,9 @@ export const ensureBinary = async ({
 		binExecutableName,
 		targetPackage,
 		outputBinDir: join(
-			outputBinDir, 'source', 'bin',
+			outputBinDir,
+			'source',
+			'bin',
 		),
 	});
 	return {

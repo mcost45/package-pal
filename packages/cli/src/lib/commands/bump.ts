@@ -1,8 +1,12 @@
 import {
-	BumpVersionType, type BumpVersionType as BumpVersionTypeValue,
+	BumpVersionType,
+	type BumpVersionType as BumpVersionTypeValue,
 } from '@package-pal/core';
 import {
-	type DryRunFlags, buildCliCommand, commonParameters, dryRunParameters,
+	type DryRunFlags,
+	buildCliCommand,
+	commonParameters,
+	dryRunParameters,
 } from './common.ts';
 
 export interface Flags extends DryRunFlags {

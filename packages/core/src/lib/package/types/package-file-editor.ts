@@ -1,7 +1,8 @@
 import { Buffer } from 'buffer';
 import { resolve } from 'path';
 import {
-	normalisePath, getCachedPromise,
+	normalisePath,
+	getCachedPromise,
 } from '@package-pal/util';
 import type { ValueOf } from '@package-pal/util';
 
@@ -36,7 +37,9 @@ export class PackageFileEditor {
 			: Bun.file(path).text();
 		const key = normalisePath(resolve(path));
 		const file = getCachedPromise(
-			this.files, key, async () => {
+			this.files,
+			key,
+			async () => {
 				const bytes = await Bun.file(path).bytes();
 				const value = decode ? decode(bytes) : await new Blob([bytes]).text();
 				this.inputs.set(key, bytes);

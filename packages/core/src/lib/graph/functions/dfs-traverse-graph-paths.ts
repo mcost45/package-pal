@@ -1,13 +1,13 @@
 import { assertDefined } from '@package-pal/util';
 import type { PackageGraph } from '../types/package-graph';
 
-// eslint-disable-next-line @stylistic/object-curly-newline
 export interface DfsTraverseGraphPathsOptions {
 	/**
 	 * Whether to use a global visited set to skip already visited nodes across different paths.
 	 * @default true
 	 */
-	useGlobalVisited?: boolean; }
+	useGlobalVisited?: boolean;
+}
 
 interface DfsPathFrame {
 	node: string;
@@ -34,7 +34,9 @@ export const dfsTraverseGraphPaths = function* (
 
 		while (stack.length) {
 			const {
-				node, path, localVisited,
+				node,
+				path,
+				localVisited,
 			} = assertDefined(stack.pop());
 
 			if (localVisited.has(node)) {

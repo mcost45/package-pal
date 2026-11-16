@@ -1,14 +1,24 @@
 import { relative } from 'path';
 import {
-	cancel, confirm, intro, isCancel, log, note, outro,
+	cancel,
+	confirm,
+	intro,
+	isCancel,
+	log,
+	note,
+	outro,
 } from '@clack/prompts';
 import {
-	bumpPackageVersion, previewBumpPackageVersion, type BumpPackageVersionOptions, type BumpVersionType,
+	bumpPackageVersion,
+	previewBumpPackageVersion,
+	type BumpPackageVersionOptions,
+	type BumpVersionType,
 } from '@package-pal/core';
 import { assertDefined } from '@package-pal/util';
 import { InvalidArgumentError } from '../../output.ts';
 import {
-	closeTerminalInput, getTerminalInput,
+	closeTerminalInput,
+	getTerminalInput,
 } from '../../terminal-input.ts';
 import { canUseTerminal } from '../../terminal.ts';
 import type { Flags } from '../bump.ts';
@@ -32,7 +42,12 @@ export default async (
 		throw new InvalidArgumentError(`${flags.dryRun ? 'Dry-run' : 'Bump'} output requires a package name and bump version type when input is not interactive. Use: ppal bump <package> <bump-version>.`);
 	}
 	const {
-		config, rootDir, adapter, packageData, packageGraphs, comparePackages,
+		config,
+		rootDir,
+		adapter,
+		packageData,
+		packageGraphs,
+		comparePackages,
 	} = await loadWorkspace(flags);
 	const showInfo = terminal && (config.logLevel === 'debug' || config.logLevel === 'info');
 	if (showInfo) intro(flags.dryRun ? 'PackagePal · bump preview' : 'PackagePal · bump');

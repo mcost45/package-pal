@@ -14,13 +14,13 @@ import tsEslint from 'typescript-eslint';
  * @type { import("eslint").Linter.Config[] }
  */
 const config = defineConfig(
-	{ ignores: [
+	{ignores: [
 		'**/dist/**',
 		'**/.bun-cache/**',
 		'**/.cache/**',
 		'**/.tsbuild/**',
 		'**/temp-*/**',
-	] },
+	]},
 	eslintJs.configs.recommended,
 	pluginJsdoc.configs['flat/recommended'],
 	pluginImport.flatConfigs.recommended,
@@ -68,17 +68,11 @@ const config = defineConfig(
 			'@stylistic/space-in-parens': 'warn',
 			'@stylistic/computed-property-spacing': 'warn',
 			'@stylistic/space-infix-ops': 'warn',
-			'@stylistic/object-curly-spacing': 'warn',
 			'@stylistic/semi': 'warn',
 			'@stylistic/brace-style': 'warn',
 			'@stylistic/block-spacing': 'warn',
 			'@stylistic/max-statements-per-line': 'warn',
 			'@stylistic/newline-per-chained-call': 'warn',
-			'@stylistic/array-element-newline': ['warn', { minItems: 3 }],
-			'@stylistic/array-bracket-newline': ['warn', { minItems: 3 }],
-			'@stylistic/object-property-newline': 'warn',
-			'@stylistic/object-curly-newline': ['warn', { minProperties: 2 }],
-			'@stylistic/function-paren-newline': ['warn', { minItems: 3 }],
 			'@stylistic/function-call-spacing': 'warn',
 			'@stylistic/switch-colon-spacing': 'warn',
 			'@stylistic/no-confusing-arrow': 'warn',
@@ -86,8 +80,28 @@ const config = defineConfig(
 			'@stylistic/semi-spacing': 'warn',
 			'@stylistic/implicit-arrow-linebreak': 'warn',
 			'@stylistic/comma-spacing': 'warn',
-			'@stylistic/array-bracket-spacing': 'warn',
 			'@stylistic/arrow-parens': 'warn',
+			'@stylistic/list-style': ['warn', {
+				overrides: {
+					'{}': {
+						singleLine: {
+							spacing: 'always',
+							maxItems: 1,
+						},
+					},
+					'[]': {
+						singleLine: {
+							spacing: 'never',
+							maxItems: 2,
+						},
+					},
+					'()': {
+						singleLine: {
+							maxItems: 2,
+						},
+					},
+				},
+			}],
 			'no-case-declarations': 'off',
 			'no-return-await': 'warn',
 			'no-else-return': ['warn', { allowElseIf: false }],

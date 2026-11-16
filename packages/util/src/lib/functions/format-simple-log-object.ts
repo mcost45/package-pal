@@ -4,7 +4,8 @@ const maxObjectOwnProperties = 5;
 
 export const formatSimpleLogObject = (value: unknown): string => {
 	return JSON.stringify(
-		value, (_k, v: unknown) => {
+		value,
+		(_k, v: unknown) => {
 			if (typeof v === 'function') {
 				return v.name;
 			}
@@ -32,6 +33,7 @@ export const formatSimpleLogObject = (value: unknown): string => {
 			}
 
 			return v;
-		}, '\t',
+		},
+		'\t',
 	);
 };

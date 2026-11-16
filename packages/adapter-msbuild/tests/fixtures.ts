@@ -1,8 +1,11 @@
 import {
-	mkdtempSync, rmSync,
+	mkdtempSync,
+	rmSync,
 } from 'fs';
 import {
-	join, resolve, sep,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import { assertDefined } from '@package-pal/util';
 import type { MsbuildAdapter } from '@package-pal/adapter-msbuild';
@@ -19,7 +22,11 @@ export const removeWorkspace = (root: string) => {
 };
 
 export const scanProject = async (
-	adapter: MsbuildAdapter, root: string, path = 'Library.csproj',
+	adapter: MsbuildAdapter,
+	root: string,
+	path = 'Library.csproj',
 ) => assertDefined((await Array.fromAsync(adapter.scanPackages(
-	[path], undefined, root,
+	[path],
+	undefined,
+	root,
 )))[0]);

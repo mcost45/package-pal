@@ -26,7 +26,8 @@ export const deepMergeDefined = <A extends object, B extends object>(
 
 	while (stack.length) {
 		const {
-			target, source,
+			target,
+			source,
 		} = assertDefined(stack.pop());
 
 		for (const key in source) {
@@ -44,7 +45,9 @@ export const deepMergeDefined = <A extends object, B extends object>(
 			if (isPlainObject(targetVal) && isPlainObject(sourceVal)) {
 				const child = { ...targetVal };
 				Object.defineProperty(
-					target, key, {
+					target,
+					key,
+					{
 						value: child,
 						writable: true,
 						enumerable: true,
@@ -57,7 +60,9 @@ export const deepMergeDefined = <A extends object, B extends object>(
 				});
 			} else {
 				Object.defineProperty(
-					target, key, {
+					target,
+					key,
+					{
 						value: sourceVal,
 						writable: true,
 						enumerable: true,

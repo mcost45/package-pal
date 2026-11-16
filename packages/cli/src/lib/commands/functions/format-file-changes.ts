@@ -1,14 +1,17 @@
 import { styleText } from 'util';
 import type { PackageFileChange } from '@package-pal/core';
 import {
-	createPatch, OMIT_HEADERS,
+	createPatch,
+	OMIT_HEADERS,
 } from 'diff';
 
 const previewContent = (path: string, content: string): string => {
 	if (path.endsWith('.json')) {
 		try {
 			content = JSON.stringify(
-				JSON.parse(content) as unknown, null, 2,
+				JSON.parse(content) as unknown,
+				null,
+				2,
 			);
 		} catch {
 			// Display source text if this is not a standard JSON manifest.
@@ -29,8 +32,12 @@ const formatLine = (line: string): string => {
 /** Compact unified hunks; bound comparisons so large rewrites cannot stall previews. */
 export const formatFileChanges = (files: readonly PackageFileChange[]): string => files.map((file) => {
 	const patch = createPatch(
-		file.path, previewContent(file.path, file.previousContent), previewContent(file.path, file.content),
-		undefined, undefined, {
+		file.path,
+		previewContent(file.path, file.previousContent),
+		previewContent(file.path, file.content),
+		undefined,
+		undefined,
+		{
 			context: 1,
 			stripTrailingCr: true,
 			timeout: 100,

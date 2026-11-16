@@ -1,11 +1,15 @@
 import {
-	mkdtempSync, rmSync,
+	mkdtempSync,
+	rmSync,
 } from 'fs';
 import {
-	join, resolve, sep,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import { readPackagePalConfig } from '@package-pal/core';
 
@@ -14,8 +18,7 @@ test('Delivers logs through the configured logger with its instance state intact
 	if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep))
 		throw new Error('Unexpected fixture path');
 	const path = join(root, 'ppal.config.ts');
-	await Bun.write(path,
-		`
+	await Bun.write(path, `
 export const messages = [];
 class Logger {
   prefix = 'custom';

@@ -1,10 +1,19 @@
 import { mkdir } from 'fs/promises';
 import { join } from 'path';
 import {
-	afterAll, beforeAll, describe, expect, test,
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	createWorkspace, removeWorkspace, runCli, startCli, withWorkspace, writePackage,
+	createWorkspace,
+	removeWorkspace,
+	runCli,
+	startCli,
+	withWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
@@ -15,23 +24,24 @@ describe('Watch configuration and package processing', () => {
 	});
 
 	test.concurrent(
-		'Rejects watch configuration without hooks with an actionable CLI error', () => withFixture(async (root) => {
-			await Bun.write(join(root, 'ppal.config.ts'),
-				'export default '
-				+ JSON.stringify({
-					adapter: 'package-json',
-					packages: 'pkg',
-				}));
+		'Rejects watch configuration without hooks with an actionable CLI error',
+		() => withFixture(async (root) => {
+			await Bun.write(join(root, 'ppal.config.ts'), 'export default '
+			+ JSON.stringify({
+				adapter: 'package-json',
+				packages: 'pkg',
+			}));
 			const result = await runCli(root, ['watch']);
 			expect(result.code).not.toBe(0);
 			expect(result.stderr).toContain('No watch hooks defined. The watch command has nothing to do; please configure at least one watch hook.');
-		}), integrationTestTimeoutMs,
+		}),
+		integrationTestTimeoutMs,
 	);
 
 	test.concurrent(
-		'Runs the configured initialization hook', () => withFixture(async (root) => {
-			await Bun.write(join(root, 'ppal.config.ts'),
-				`export default {
+		'Runs the configured initialization hook',
+		() => withFixture(async (root) => {
+			await Bun.write(join(root, 'ppal.config.ts'), `export default {
 	  adapter: 'package-json', packages: 'pkg',
 	  watch: { hooks: {
 	    onInit: () => 'echo WATCH_INITIALIZED',
@@ -47,21 +57,32 @@ describe('Watch configuration and package processing', () => {
 			} finally {
 				await cli.stop();
 			}
-		}), integrationTestTimeoutMs,
+		}),
+		integrationTestTimeoutMs,
 	);
 
 	test.concurrent.each([false, true])(
-		'Preserves workspace ordering in a filtered watch when partialProcessing=%s', partialProcessing => withFixture(async (root) => {
+		'Preserves workspace ordering in a filtered watch when partialProcessing=%s',
+		partialProcessing => withFixture(async (root) => {
 			await writePackage(
-				root, 'Zed', '1.0.0', { Lib: '*' },
+				root,
+				'Zed',
+				'1.0.0',
+				{ Lib: '*' },
 			);
 			await writePackage(
-				root, 'Middle', '1.0.0', { Base: '*' },
+				root,
+				'Middle',
+				'1.0.0',
+				{ Base: '*' },
 			);
 			await writePackage(root, 'Base');
 			await writePackage(root, 'Lib');
 			await writePackage(
-				root, 'App', '1.0.0', {
+				root,
+				'App',
+				'1.0.0',
+				{
 					Lib: '*',
 					Middle: '*',
 				},
@@ -101,22 +122,36 @@ export default {
 			} finally {
 				await cli.stop();
 			}
-		}), integrationTestTimeoutMs,
+		}),
+		integrationTestTimeoutMs,
 	);
 
 	test.concurrent.each([1, undefined])(
-		'Waits for dependencies below a cycle before processing dependents with concurrency=%s', concurrency => withFixture(async (root) => {
+		'Waits for dependencies below a cycle before processing dependents with concurrency=%s',
+		concurrency => withFixture(async (root) => {
 			await writePackage(
-				root, 'CycleA', '1.0.0', { CycleB: '*' },
+				root,
+				'CycleA',
+				'1.0.0',
+				{ CycleB: '*' },
 			);
 			await writePackage(
-				root, 'CycleB', '1.0.0', { CycleA: '*' },
+				root,
+				'CycleB',
+				'1.0.0',
+				{ CycleA: '*' },
 			);
 			await writePackage(
-				root, 'Lib', '1.0.0', { CycleA: '*' },
+				root,
+				'Lib',
+				'1.0.0',
+				{ CycleA: '*' },
 			);
 			await writePackage(
-				root, 'App', '1.0.0', { Lib: '*' },
+				root,
+				'App',
+				'1.0.0',
+				{ Lib: '*' },
 			);
 			await Bun.write(join(root, 'ppal.config.ts'), `
 let libReady = false;
@@ -141,21 +176,27 @@ export default {
 			} finally {
 				await cli.stop();
 			}
-		}), integrationTestTimeoutMs,
+		}),
+		integrationTestTimeoutMs,
 	);
 
 	test.concurrent.each([false, true])(
 		'Processes every affected circular package when partialProcessing=%s',
 		partialProcessing => withFixture(async (root) => {
 			await writePackage(
-				root, 'A', '1.0.0', { B: '^1.0.0' },
+				root,
+				'A',
+				'1.0.0',
+				{ B: '^1.0.0' },
 			);
 			await writePackage(
-				root, 'B', '1.0.0', { A: '^1.0.0' },
+				root,
+				'B',
+				'1.0.0',
+				{ A: '^1.0.0' },
 			);
 			await writePackage(root, 'unrelated');
-			await Bun.write(join(root, 'ppal.config.ts'),
-				`
+			await Bun.write(join(root, 'ppal.config.ts'), `
 	const processed = new Set();
 	export default {
 	  adapter: 'package-json', packages: '*',
@@ -174,7 +215,8 @@ export default {
 			} finally {
 				await cli.stop();
 			}
-		}), integrationTestTimeoutMs,
+		}),
+		integrationTestTimeoutMs,
 	);
 });
 
@@ -205,14 +247,16 @@ describe('Watched file paths', () => {
 		await writePackage(workspace, 'pkg');
 		// Create case directories before watching so setup cannot generate events.
 		await Promise.all(cases.map(async ([
-			, , directory,
+			, ,
+			directory,
 		]) => {
 			await mkdir(join(
-				workspace, 'pkg', directory,
+				workspace,
+				'pkg',
+				directory,
 			), { recursive: true });
 		}));
-		await Bun.write(join(workspace, 'ppal.config.ts'),
-			`export default {
+		await Bun.write(join(workspace, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: 'pkg',
   watch: { debounceMs: 20, hooks: {
     onProcessPackage: props => { for (const path of props.filePaths) console.log('CHANGED:' + path); },
@@ -236,19 +280,28 @@ describe('Watched file paths', () => {
 	test.each(cases)(
 		'Reports changes to %s as %s through watch hooks',
 		async (
-			changed, expected, directory,
+			changed,
+			expected,
+			directory,
 		) => {
 			if (!root || !cli) throw new Error('Expected the watcher fixture to be initialized');
 			const expectedPath = join(
-				root, 'pkg', directory, expected,
+				root,
+				'pkg',
+				directory,
+				expected,
 			).replaceAll('\\', '/');
 			await Bun.write(join(
-				root, 'pkg', directory, changed,
+				root,
+				'pkg',
+				directory,
+				changed,
 			), 'changed');
 			// Each case has a unique path. Wait for that cycle's readiness before
 			// inspecting its output or allowing the next case to write another file.
 			await cli.waitFor(new RegExp(RegExp.escape('READY_FOR:' + expectedPath) + '\n'));
 			expect(cli.output).toContain('CHANGED:' + expectedPath + '\n');
-		}, integrationTestTimeoutMs,
+		},
+		integrationTestTimeoutMs,
 	);
 });

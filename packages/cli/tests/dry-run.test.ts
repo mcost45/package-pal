@@ -2,13 +2,20 @@ import { join } from 'path';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 import { PackageJsonAdapter } from '@package-pal/adapter-package-json';
 import {
-	bumpPackageVersion, getPackageGraphs, previewBumpPackageVersion, readPackageData, readPackagePalConfig,
+	bumpPackageVersion,
+	getPackageGraphs,
+	previewBumpPackageVersion,
+	readPackageData,
+	readPackagePalConfig,
 } from '@package-pal/core';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	runCli, withWorkspace, writePackage,
+	runCli,
+	withWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
@@ -36,7 +43,10 @@ const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(asyn
 	await writePackage(root, 'lib');
 	await writePackage(root, 'utils');
 	await writePackage(
-		root, 'app', '1.0.0', {
+		root,
+		'app',
+		'1.0.0',
+		{
 			lib: '^1.0.0',
 			utils: '*',
 		},
@@ -45,7 +55,8 @@ const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(asyn
 });
 
 test.concurrent(
-	'Previews actual bump edits and skips every hook callback', () => withFixture(async (root) => {
+	'Previews actual bump edits and skips every hook callback',
+	() => withFixture(async (root) => {
 		const hooks = [
 			'onBeforeProcessPackage',
 			'onProcessPackage',
@@ -63,7 +74,9 @@ test.concurrent(
 			'app',
 			'utils',
 		].map(name => Bun.file(join(
-			root, name, 'package.json',
+			root,
+			name,
+			'package.json',
 		)).bytes()));
 		const result = await runCli(root, [
 			'--dry-run',
@@ -93,15 +106,22 @@ test.concurrent(
 			'app',
 			'utils',
 		].map(name => Bun.file(join(
-			root, name, 'package.json',
+			root,
+			name,
+			'package.json',
 		)).bytes()))).toEqual(original);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([false, true])(
-	'Preview matches applied files with cascade=%s', cascade => withFixture(async (root) => {
+	'Preview matches applied files with cascade=%s',
+	cascade => withFixture(async (root) => {
 		await writePackage(
-			root, 'web', '3.0.0', { app: '^1.0.0' },
+			root,
+			'web',
+			'3.0.0',
+			{ app: '^1.0.0' },
 		);
 		const args = [
 			'bump',
@@ -119,7 +139,8 @@ test.concurrent.each([false, true])(
 		const preview = JSON.parse(result.stdout) as BumpPreview;
 		expect(preview.data.files).toHaveLength(cascade ? 3 : 2);
 		expect(preview.data.packages.map(({
-			name, version,
+			name,
+			version,
 		}) => ({
 			name,
 			version,
@@ -144,11 +165,13 @@ test.concurrent.each([false, true])(
 		expect(applied.code).toBe(0);
 		expect((JSON.parse(applied.stdout) as BumpPreview).data.packages).toEqual(preview.data.packages);
 		for (const file of preview.data.files) expect(await Bun.file(join(root, file.path)).text()).toBe(file.content);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Omits compatible dependency references from the preview', () => withFixture(async (root) => {
+	'Omits compatible dependency references from the preview',
+	() => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'bump',
 			'lib',
@@ -160,7 +183,8 @@ test.concurrent(
 		const preview = JSON.parse(result.stdout) as BumpPreview;
 		expect(preview.data.files.map(file => file.path)).toEqual(['lib/package.json']);
 		expect(preview.data.packages.map(pkg => pkg.name)).toEqual(['lib']);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -169,7 +193,8 @@ test.concurrent.each([
 	'central-source',
 	'shared-own',
 ])(
-	'Previews and merges edits to shared MSBuild %s files', location => withWorkspace(async (root) => {
+	'Previews and merges edits to shared MSBuild %s files',
+	location => withWorkspace(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
 		const central = location === 'central' || location === 'central-source';
 		const path = central ? 'Directory.Packages.props' : 'Directory.Build.props';
@@ -181,9 +206,10 @@ test.concurrent.each([
 			? '<Project/>'
 			: `<Project><PropertyGroup><Version>${location === 'shared-own' ? '$(LibVersion)' : '1.0.0'}</Version></PropertyGroup></Project>`);
 		for (const name of ['app', 'second']) await Bun.write(join(
-			root, name, name + '.csproj',
-		),
-		`<Project><PropertyGroup><Version>${location === 'shared-own' ? '$(AppVersion)' : '1.0.0'}</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${central ? '' : ' Version="$(LibVersion)"'}/></ItemGroup></Project>`);
+			root,
+			name,
+			name + '.csproj',
+		), `<Project><PropertyGroup><Version>${location === 'shared-own' ? '$(AppVersion)' : '1.0.0'}</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${central ? '' : ' Version="$(LibVersion)"'}/></ItemGroup></Project>`);
 		const args = [
 			'bump',
 			'Lib',
@@ -207,11 +233,13 @@ test.concurrent.each([
 		const applied = await runCli(root, [...args, '--json']);
 		expect(applied.code).toBe(0);
 		for (const file of preview.data.files) expect(await Bun.file(join(root, file.path)).text()).toBe(file.content);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Retains shared-version conflict validation during preview', () => withWorkspace(async (root) => {
+	'Retains shared-version conflict validation during preview',
+	() => withWorkspace(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
 		const props = '<Project><PropertyGroup><SharedVersion>1.0.0</SharedVersion></PropertyGroup></Project>';
 		await Bun.write(join(root, 'Directory.Build.props'), props);
@@ -229,11 +257,13 @@ test.concurrent(
 		expect(result.code).toBe(1);
 		expect((JSON.parse(result.stdout) as BumpPreview).error).toContain('SharedVersion');
 		expect(await Bun.file(join(root, 'Directory.Build.props')).text()).toBe(props);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([true, false])(
-	'Previews for-each groups with topological=%s without spawning', topological => withFixture(async (root) => {
+	'Previews for-each groups with topological=%s without spawning',
+	topological => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'--json',
 			'--dry-run',
@@ -244,7 +274,7 @@ test.concurrent.each([true, false])(
 			'exit 7',
 		]);
 		expect(result.code).toBe(0);
-		const { data } = JSON.parse(result.stdout) as { data: {
+		const { data } = JSON.parse(result.stdout) as {data: {
 			dryRun: boolean;
 			command: string;
 			concurrency: number;
@@ -257,7 +287,7 @@ test.concurrent.each([true, false])(
 					PP_PACKAGE_DIR: string;
 				};
 			}[][];
-		}; };
+		};};
 		expect(data).toMatchObject({
 			dryRun: true,
 			command: 'exit 7',
@@ -278,7 +308,8 @@ test.concurrent.each([true, false])(
 				PP_PACKAGE_DIR: pkg.name,
 			});
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([{
@@ -301,18 +332,22 @@ test.concurrent.each([{
 		'3 commands would run.',
 	],
 }])(
-	'Prints useful text for $args even with a silent logger', ({
-		args, fragments,
+	'Prints useful text for $args even with a silent logger',
+	({
+		args,
+		fragments,
 	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args, '--dry-run']);
 		expect(result.code).toBe(0);
 		for (const fragment of fragments) expect(result.stdout).toContain(fragment);
 		expect(result.stdout).not.toContain('Updating');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Shows separate text diff hunks for distant version and dependency edits', () => withFixture(async (root) => {
+	'Shows separate text diff hunks for distant version and dependency edits',
+	() => withFixture(async (root) => {
 		await Bun.write(join(root, 'app/package.json'), JSON.stringify({
 			name: 'app',
 			version: '0.0.3',
@@ -348,21 +383,28 @@ test.concurrent(
 		expect(diff).toContain('"dependencies": {');
 		expect(diff).not.toContain('"keywords"');
 		expect(diff).not.toContain('"scripts"');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Rejects incomplete non-interactive text previews without prompting', () => withFixture(async (root) => {
+	'Rejects incomplete non-interactive text previews without prompting',
+	() => withFixture(async (root) => {
 		const result = await runCli(root, ['bump', '--dry-run']);
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain('requires a package name and bump version type when input is not interactive');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Previews circular packages in the final execution group', () => withFixture(async (root) => {
+	'Previews circular packages in the final execution group',
+	() => withFixture(async (root) => {
 		await writePackage(
-			root, 'lib', '1.0.0', { app: '*' },
+			root,
+			'lib',
+			'1.0.0',
+			{ app: '*' },
 		);
 		const result = await runCli(root, [
 			'for-each',
@@ -373,11 +415,13 @@ test.concurrent(
 		expect(result.code).toBe(0);
 		const { data } = JSON.parse(result.stdout) as { data: { groups: { name: string }[][] } };
 		expect(data.groups.map(group => group.map(pkg => pkg.name))).toEqual([['utils'], ['app', 'lib']]);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Accepts explicit false to apply the bump', () => withFixture(async (root) => {
+	'Accepts explicit false to apply the bump',
+	() => withFixture(async (root) => {
 		const applied = await runCli(root, [
 			'--dry-run=false',
 			'bump',
@@ -388,11 +432,13 @@ test.concurrent(
 		expect(applied.code).toBe(0);
 		expect((JSON.parse(applied.stdout) as BumpPreview).data.dryRun).toBeUndefined();
 		expect(await Bun.file(join(root, 'lib/package.json')).json()).toMatchObject({ version: '1.0.1' });
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Treats flags after -- as the command to preview', () => withFixture(async (root) => {
+	'Treats flags after -- as the command to preview',
+	() => withFixture(async (root) => {
 		const result = await runCli(root, [
 			'for-each',
 			'--dry-run',
@@ -402,11 +448,13 @@ test.concurrent(
 		]);
 		expect(result.code).toBe(0);
 		expect((JSON.parse(result.stdout) as { data: { command: string } }).data.command).toBe('--dry-run');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(['package-json', 'msbuild'])(
-	'Allows repeated API previews followed by a bump on the same %s workspace', adapterName => withWorkspace(async (root) => {
+	'Allows repeated API previews followed by a bump on the same %s workspace',
+	adapterName => withWorkspace(async (root) => {
 		const configPath = join(root, 'ppal.config.ts');
 		await Bun.write(configPath, `export default { adapter: '${adapterName}', packages: '${adapterName === 'msbuild' ? '**/*.csproj' : '*'}', logLevel: 'silent' };`);
 		const Adapter = adapterName === 'msbuild' ? MsbuildAdapter : PackageJsonAdapter;
@@ -417,7 +465,10 @@ test.concurrent.each(['package-json', 'msbuild'])(
 		} else {
 			await writePackage(root, 'Lib');
 			await writePackage(
-				root, 'App', '1.0.0', { Lib: '^1.0.0' },
+				root,
+				'App',
+				'1.0.0',
+				{ Lib: '^1.0.0' },
 			);
 		}
 		const { config } = await readPackagePalConfig({ overrideConfigPath: configPath });
@@ -469,7 +520,8 @@ test.concurrent.each(['package-json', 'msbuild'])(
 			name: 'Lib',
 			version: '2.0.0',
 		}]);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -517,12 +569,15 @@ test.concurrent.each([
 		error: 'Concurrency must be a positive integer',
 	},
 ])(
-	'Rejects invalid dry-run arguments $args', ({
-		args, error,
+	'Rejects invalid dry-run arguments $args',
+	({
+		args,
+		error,
 	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args, '--json']);
 		expect(result.code).toBe(2);
 		expect((JSON.parse(result.stdout) as BumpPreview).error).toContain(error);
 		expect(await Bun.file(join(root, 'lib/package.json')).json()).toMatchObject({ version: '1.0.0' });
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );

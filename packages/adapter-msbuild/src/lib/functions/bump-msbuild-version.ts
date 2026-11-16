@@ -1,6 +1,10 @@
 import type { XML } from 'bun';
 import {
-	appendElement, attribute, editXml, elements, propertyGroups,
+	appendElement,
+	attribute,
+	editXml,
+	elements,
+	propertyGroups,
 } from './xml.ts';
 
 export const bumpMsbuildVersion = (raw: string, bumpedVersion: string): string => editXml(raw, (root) => {

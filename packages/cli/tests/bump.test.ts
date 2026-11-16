@@ -2,18 +2,24 @@ import { unlink } from 'fs/promises';
 import { join } from 'path';
 import { stripVTControlCharacters } from 'util';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	runCli, startInteractiveCli, withWorkspace, writePackage,
+	runCli,
+	startInteractiveCli,
+	withWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
 const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
-	await Bun.write(join(root, 'ppal.config.ts'),
-		'export default { adapter: "package-json", packages: "*", logLevel: "silent" };');
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "package-json", packages: "*", logLevel: "silent" };');
 	await writePackage(
-		root, 'App', '1.0.0', { Lib: '*' },
+		root,
+		'App',
+		'1.0.0',
+		{ Lib: '*' },
 	);
 	await writePackage(root, 'Lib');
 	await writePackage(root, 'Zed');
@@ -37,11 +43,13 @@ test.concurrent.each([
 		inherited: true,
 	},
 ])(
-	'Only accepts compatible shared MSBuild versions (cascade=$cascade, inherited=$inherited)', ({
-		cascade, code, inherited,
+	'Only accepts compatible shared MSBuild versions (cascade=$cascade, inherited=$inherited)',
+	({
+		cascade,
+		code,
+		inherited,
 	}) => withFixture(async (root) => {
-		await Bun.write(join(root, 'ppal.config.ts'),
-			'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
+		await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
 		const propsPath = join(root, 'Directory.Build.props');
 		const property = inherited ? 'Version' : 'SharedVersion';
 		const props = `<Project><PropertyGroup><${property}>1.0.0</${property}></PropertyGroup></Project>`;
@@ -71,25 +79,26 @@ test.concurrent.each([
 			expect(await Bun.file(appPath).text()).toBe(app);
 			expect(await Bun.file(libPath).text()).toBe(lib);
 		} else {
-			expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
+			expect(JSON.parse(result.stdout) as unknown).toMatchObject({data: {packages: [{
 				name: 'Lib',
 				version: '1.0.1',
 			}, {
 				name: 'App',
 				version: '1.0.1',
-			}] } });
+			}]}});
 			const listed = await runCli(root, ['list', '--json']);
 			expect(listed.code).toBe(0);
-			expect(JSON.parse(listed.stdout) as unknown).toMatchObject({ data: { packages: [{
+			expect(JSON.parse(listed.stdout) as unknown).toMatchObject({data: {packages: [{
 				name: 'Lib',
 				version: '1.0.1',
 			}, {
 				name: 'App',
 				version: '1.0.1',
-			}] } });
+			}]}});
 			expect(await Bun.file(appPath).text()).toContain('Version="[1.0.1]"');
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([{
@@ -99,8 +108,10 @@ test.concurrent.each([{
 	searchable: true,
 	expected: /\bApp\b[\s\S]*\bExtra\b[\s\S]*\bLib\b[\s\S]*\bZed\b/,
 }])(
-	'Lists bump choices alphabetically when searchable=$searchable', ({
-		searchable, expected,
+	'Lists bump choices alphabetically when searchable=$searchable',
+	({
+		searchable,
+		expected,
 	}) => withFixture(async (root) => {
 		if (searchable) await writePackage(root, 'Extra');
 		const cli = startInteractiveCli(root, ['bump']);
@@ -114,7 +125,8 @@ test.concurrent.each([{
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 const captureFiles = (root: string, paths = [
@@ -127,7 +139,10 @@ const captureFiles = (root: string, paths = [
 }));
 
 const configureHooks = (
-	root: string, adapter = 'package-json', packages = '*', logLevel = 'silent',
+	root: string,
+	adapter = 'package-json',
+	packages = '*',
+	logLevel = 'silent',
 ) => Bun.write(join(root, 'ppal.config.ts'), `
 import { appendFileSync } from 'fs';
 export default {
@@ -172,7 +187,8 @@ test.concurrent.each([
 	'confirmation',
 	'decline',
 ])(
-	'Cancels at %s without changing files or invoking hooks', stage => withFixture(async (root) => {
+	'Cancels at %s without changing files or invoking hooks',
+	stage => withFixture(async (root) => {
 		await configureHooks(root);
 		const original = await captureFiles(root);
 		const cli = startInteractiveCli(root, stage === 'package' ? ['bump'] : ['bump', 'Lib']);
@@ -199,15 +215,21 @@ test.concurrent.each([
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(logLevels)(
-	'Applies the confirmed cascade and runs hooks only after confirmation (logLevel=$logLevel)', ({
-		logLevel, feedback,
+	'Applies the confirmed cascade and runs hooks only after confirmation (logLevel=$logLevel)',
+	({
+		logLevel,
+		feedback,
 	}) => withFixture(async (root) => {
 		await configureHooks(
-			root, 'package-json', '*', logLevel,
+			root,
+			'package-json',
+			'*',
+			logLevel,
 		);
 		const original = await captureFiles(root);
 		const cli = startInteractiveCli(root, [
@@ -250,7 +272,8 @@ test.concurrent.each(logLevels)(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 const versionChoices: {
@@ -338,8 +361,13 @@ const versionChoices: {
 ];
 
 test.concurrent.each(versionChoices)(
-	'Shows and applies $type for a package without dependents (version=$version, next=$next)', ({
-		down, version, next, configuredPreId, preId,
+	'Shows and applies $type for a package without dependents (version=$version, next=$next)',
+	({
+		down,
+		version,
+		next,
+		configuredPreId,
+		preId,
 	}) => withFixture(async (root) => {
 		await Bun.write(join(root, 'Zed/package.json'), JSON.stringify({
 			name: 'Zed',
@@ -370,11 +398,13 @@ test.concurrent.each(versionChoices)(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Filters searchable package choices using typed input', () => withFixture(async (root) => {
+	'Filters searchable package choices using typed input',
+	() => withFixture(async (root) => {
 		await writePackage(root, 'Extra');
 		const cli = startInteractiveCli(root, ['bump']);
 		try {
@@ -386,7 +416,8 @@ test.concurrent(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([...logLevels.map(level => ({
@@ -397,11 +428,17 @@ test.concurrent.each([...logLevels.map(level => ({
 	feedback: true,
 	searchable: true,
 }])(
-	'Completes a guided dry run without writes or hooks (searchable=$searchable, logLevel=$logLevel)', ({
-		searchable, logLevel, feedback,
+	'Completes a guided dry run without writes or hooks (searchable=$searchable, logLevel=$logLevel)',
+	({
+		searchable,
+		logLevel,
+		feedback,
 	}) => withFixture(async (root) => {
 		await configureHooks(
-			root, 'package-json', '*', logLevel,
+			root,
+			'package-json',
+			'*',
+			logLevel,
 		);
 		const extras = searchable ? Array.from({ length: 24 }, (_, index) => `Extra${String(index).padStart(2, '0')}`) : [];
 		await Promise.all(extras.map(name => writePackage(root, name)));
@@ -443,15 +480,21 @@ test.concurrent.each([...logLevels.map(level => ({
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(logLevels)(
-	'Runs a fully specified terminal bump without prompts (logLevel=$logLevel)', ({
-		logLevel, feedback,
+	'Runs a fully specified terminal bump without prompts (logLevel=$logLevel)',
+	({
+		logLevel,
+		feedback,
 	}) => withFixture(async (root) => {
 		await configureHooks(
-			root, 'package-json', '*', logLevel,
+			root,
+			'package-json',
+			'*',
+			logLevel,
 		);
 		const cli = startInteractiveCli(root, [
 			'bump',
@@ -480,11 +523,13 @@ test.concurrent.each(logLevels)(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Keeps terminal JSON output free of prompts and decoration', () => withFixture(async (root) => {
+	'Keeps terminal JSON output free of prompts and decoration',
+	() => withFixture(async (root) => {
 		const cli = startInteractiveCli(root, [
 			'bump',
 			'Lib',
@@ -497,33 +542,39 @@ test.concurrent(
 			expect(result.stdout).toBe(stripVTControlCharacters(result.stdout));
 			expect(JSON.parse(result.stdout) as unknown).toMatchObject({
 				code: 0,
-				data: { packages: [{
+				data: {packages: [{
 					name: 'Lib',
 					previousVersion: '1.0.0',
 					version: '1.0.1',
-				}, { name: 'App' }] },
+				}, { name: 'App' }]},
 			});
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([{ args: ['bump'] }, { args: ['bump', 'Lib'] }])(
-	'Rejects incomplete piped bump arguments $args without opening prompts', ({ args }) => withFixture(async (root) => {
+	'Rejects incomplete piped bump arguments $args without opening prompts',
+	({ args }) => withFixture(async (root) => {
 		const original = await captureFiles(root);
 		const result = await runCli(root, [...args]);
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain('Use: ppal bump <package> <bump-version>');
 		expect(result.stdout).toBe('');
 		expect(await captureFiles(root)).toEqual(original);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(['true', '1'])(
-	'Rejects incomplete bump arguments in a terminal when CI=%s', ci => withFixture(async (root) => {
+	'Rejects incomplete bump arguments in a terminal when CI=%s',
+	ci => withFixture(async (root) => {
 		const cli = startInteractiveCli(
-			root, ['bump'], { CI: ci },
+			root,
+			['bump'],
+			{ CI: ci },
 		);
 		try {
 			const result = await cli.waitForExit();
@@ -533,11 +584,13 @@ test.concurrent.each(['true', '1'])(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Rejects an empty workspace before opening a package selector', () => withFixture(async (root) => {
+	'Rejects an empty workspace before opening a package selector',
+	() => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), 'export default { packages: "missing/*", logLevel: "silent" };');
 		const cli = startInteractiveCli(root, ['bump']);
 		try {
@@ -548,14 +601,18 @@ test.concurrent(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Rejects an invalid version before confirmation without changing files or running hooks', () => withFixture(async (root) => {
+	'Rejects an invalid version before confirmation without changing files or running hooks',
+	() => withFixture(async (root) => {
 		await configureHooks(root);
 		await writePackage(
-			root, 'Lib', 'invalid',
+			root,
+			'Lib',
+			'invalid',
 		);
 		const original = await captureFiles(root);
 		const cli = startInteractiveCli(root, ['bump', 'Lib']);
@@ -573,12 +630,15 @@ test.concurrent(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(logLevels)(
-	'Shows workspace scan feedback according to logLevel=$logLevel', ({
-		logLevel, feedback,
+	'Shows workspace scan feedback according to logLevel=$logLevel',
+	({
+		logLevel,
+		feedback,
 	}) => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), `export default { adapter: 'package-json', packages: '*', logLevel: '${logLevel}' };`);
 		const cli = startInteractiveCli(root, ['list']);
@@ -589,7 +649,8 @@ test.concurrent.each(logLevels)(
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -614,8 +675,11 @@ test.concurrent.each([
 		code: 143,
 	},
 ])(
-	'Stops a bump cancelled by $signal during $phase without writes or hooks', ({
-		phase, signal, code,
+	'Stops a bump cancelled by $signal during $phase without writes or hooks',
+	({
+		phase,
+		signal,
+		code,
 	}) => withFixture(async (root) => {
 		// Public logging identifies an active read-only operation. Emitting the
 		// signal exercises Clack's real listeners on Windows as well as POSIX.
@@ -660,26 +724,35 @@ export default {
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
 	{
 		change: 'source version',
 		edit: (root: string) => writePackage(
-			root, 'Lib', '2.0.0',
+			root,
+			'Lib',
+			'2.0.0',
 		),
 	},
 	{
 		change: 'dependent reference',
 		edit: (root: string) => writePackage(
-			root, 'App', '1.0.0', { Lib: '^2.0.0' },
+			root,
+			'App',
+			'1.0.0',
+			{ Lib: '^2.0.0' },
 		),
 	},
 	{
 		change: 'new dependent',
 		edit: (root: string) => writePackage(
-			root, 'New', '1.0.0', { Lib: '*' },
+			root,
+			'New',
+			'1.0.0',
+			{ Lib: '*' },
 		),
 	},
 	{
@@ -687,7 +760,8 @@ test.concurrent.each([
 		edit: (root: string) => unlink(join(root, 'Lib/package.json')),
 	},
 ])(
-	'Rejects a confirmed bump after an external $change change without applying edits or hooks', ({ edit }) => withFixture(async (root) => {
+	'Rejects a confirmed bump after an external $change change without applying edits or hooks',
+	({ edit }) => withFixture(async (root) => {
 		await configureHooks(root);
 		const cli = startInteractiveCli(root, ['bump', 'Lib']);
 		try {
@@ -711,7 +785,8 @@ test.concurrent.each([
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -721,9 +796,12 @@ test.concurrent.each([
 	'read-only central range',
 	'nearer central file',
 ])(
-	'Rejects a confirmed MSBuild bump after a shared input changes (%s)', change => withWorkspace(async (root) => {
+	'Rejects a confirmed MSBuild bump after a shared input changes (%s)',
+	change => withWorkspace(async (root) => {
 		await configureHooks(
-			root, 'msbuild', '**/*.csproj',
+			root,
+			'msbuild',
+			'**/*.csproj',
 		);
 		const nearer = change === 'nearer central file';
 		const central = change.startsWith('read-only central') || nearer;
@@ -740,8 +818,7 @@ test.concurrent.each([
 			await cli.write('\r');
 			await cli.waitFor(/Apply changes to 1 file/);
 			if (central) expect(cli.output).not.toContain(sharedPath);
-			if (nearer) await Bun.write(join(root, 'App/Directory.Packages.props'),
-				'<Project><ItemGroup><PackageVersion Include="Lib" Version="9.0.0"/></ItemGroup></Project>');
+			if (nearer) await Bun.write(join(root, 'App/Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="Lib" Version="9.0.0"/></ItemGroup></Project>');
 			else await Bun.write(join(root, sharedPath), change === 'version'
 				? shared.replace('1.0.0', '2.0.0')
 				: change === 'read-only central range'
@@ -763,7 +840,8 @@ test.concurrent.each([
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each([
@@ -784,8 +862,10 @@ test.concurrent.each([
 		delayed: true,
 	},
 ])(
-	'Cancels a pending $phase with keyboard Ctrl+C before I/O completes (delayed=$delayed)', ({
-		phase, delayed,
+	'Cancels a pending $phase with keyboard Ctrl+C before I/O completes (delayed=$delayed)',
+	({
+		phase,
+		delayed,
 	}) => withFixture(async (root) => {
 		// Hold an I/O boundary pending so keyboard input cannot race task completion.
 		// Other file operations use real temporary files; Clack and CLI code stay real.
@@ -845,13 +925,17 @@ export default {
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent.each(['utf-16le', 'utf-16be'])(
-	'Applies an unchanged confirmed plan with a %s MSBuild input', encoding => withWorkspace(async (root) => {
+	'Applies an unchanged confirmed plan with a %s MSBuild input',
+	encoding => withWorkspace(async (root) => {
 		await configureHooks(
-			root, 'msbuild', '**/*.csproj',
+			root,
+			'msbuild',
+			'**/*.csproj',
 		);
 		const raw = `<?xml version="1.0" encoding="${encoding}"?><Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>`;
 		const bytes = Buffer.from(raw, 'utf16le');
@@ -866,13 +950,14 @@ test.concurrent.each(['utf-16le', 'utf-16be'])(
 			expect(result.code).toBe(0);
 			const listed = await runCli(root, ['list', '--json']);
 			expect(listed.code).toBe(0);
-			expect(JSON.parse(listed.stdout) as unknown).toMatchObject({ data: { packages: [{
+			expect(JSON.parse(listed.stdout) as unknown).toMatchObject({data: {packages: [{
 				name: 'Lib',
 				version: '1.0.1',
-			}] } });
+			}]}});
 			expect(await Bun.file(join(root, 'hooks.log')).text()).toBe('Lib:1.0.1\n');
 		} finally {
 			await cli.stop();
 		}
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );

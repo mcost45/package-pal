@@ -1,5 +1,6 @@
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import { getStringMatcher } from '@package-pal/util';
 
@@ -20,7 +21,9 @@ test.each([
 		expected: 'Listening on port',
 	},
 ])('Matches streamed output: $expected in $chunks', ({
-	search, chunks, expected,
+	search,
+	chunks,
+	expected,
 }) => {
 	const matcher = getStringMatcher(typeof search === 'string' ? search : [...search]);
 	for (const chunk of chunks) {

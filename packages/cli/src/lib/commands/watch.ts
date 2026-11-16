@@ -1,5 +1,7 @@
 import {
-	type CommonFlags, buildCliCommand, commonParameters,
+	type CommonFlags,
+	buildCliCommand,
+	commonParameters,
 } from './common.ts';
 
 export type Flags = CommonFlags;

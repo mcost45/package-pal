@@ -1,5 +1,7 @@
 import {
-	isAbsolute, join, dirname,
+	isAbsolute,
+	join,
+	dirname,
 } from 'path';
 import { isDefined } from '@package-pal/util';
 import { isRootDir } from './is-root-dir.ts';

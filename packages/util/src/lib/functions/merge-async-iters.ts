@@ -5,8 +5,8 @@ const IteratorEvent = {
 	Error: 'Error',
 } as const;
 
-type SourceEvent<T>
-	= | {
+type SourceEvent<T> =
+	| {
 		type: typeof IteratorEvent.Result;
 		source: AsyncIterator<T>;
 		result: IteratorResult<T>;
@@ -20,7 +20,7 @@ type SourceEvent<T>
  * Keeps one read per source and requests cleanup on early return or failure.
  * Cleanup queued behind a pending read finishes in the background so blocked sources cannot hang callers.
  */
-export const mergeAsyncIters = <T>(iterables: AsyncIterable<T>[]): AsyncIterable<T> => ({ async* [Symbol.asyncIterator](): AsyncIterator<T> {
+export const mergeAsyncIters = <T>(iterables: AsyncIterable<T>[]): AsyncIterable<T> => ({async* [Symbol.asyncIterator](): AsyncIterator<T> {
 	const sources = new Set<AsyncIterator<T>>();
 	const pending = new Set<AsyncIterator<T>>();
 	const events: SourceEvent<T>[] = [];
@@ -49,8 +49,7 @@ export const mergeAsyncIters = <T>(iterables: AsyncIterable<T>[]): AsyncIterable
 					source,
 					result,
 				});
-			},
-			(error: unknown) => {
+			}, (error: unknown) => {
 				pending.delete(source);
 				enqueue({
 					type: IteratorEvent.Error,
@@ -93,4 +92,4 @@ export const mergeAsyncIters = <T>(iterables: AsyncIterable<T>[]): AsyncIterable
 		if (failed) await Promise.allSettled(cleanup);
 		else await Promise.all(cleanup);
 	}
-} });
+}});

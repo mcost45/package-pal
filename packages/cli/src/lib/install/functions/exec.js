@@ -7,11 +7,16 @@ import { execFileSync } from 'child_process';
  * @param {number} [timeout]
  */
 export const exec = (
-	binPath, args = process.argv.slice(2), stdio = 'inherit', timeout,
+	binPath,
+	args = process.argv.slice(2),
+	stdio = 'inherit',
+	timeout,
 ) => {
 	try {
 		return execFileSync(
-			binPath, args, {
+			binPath,
+			args,
+			{
 				stdio,
 				windowsHide: true,
 				...(timeout === undefined ? {} : { timeout }),

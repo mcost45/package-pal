@@ -1,9 +1,13 @@
 import { watch } from 'fs';
 import {
-	dirname, join,
+	dirname,
+	join,
 } from 'path';
 import {
-	assertDefined, getDeferredPromise, noOp, normalisePath,
+	assertDefined,
+	getDeferredPromise,
+	noOp,
+	normalisePath,
 } from '@package-pal/util';
 import { getIgnoreGlobs } from '../../configuration/functions/get-ignore-globs.ts';
 import type { ActivatedWatchConfig } from '../../configuration/types/activated-config.ts';
@@ -18,10 +22,12 @@ import { ChangeAction } from '../types/change-action.ts';
 import { DedupePathsBy } from '../types/dedupe-paths-by.ts';
 import type { PackageChanges } from '../types/package-changes.ts';
 import {
-	WatchPhase, type WatchHandle,
+	WatchPhase,
+	type WatchHandle,
 } from '../types/watch-handle.ts';
 import {
-	WatchSession, WatchSessionPhase,
+	WatchSession,
+	WatchSessionPhase,
 } from '../types/watch-session.ts';
 import { dedupeSharedPaths } from './dedupe-shared-paths.ts';
 import { filterFilesModifiedSince } from './filter-files-modified-since.ts';
@@ -92,7 +98,11 @@ export const watchPackageChanges = (
 	const dispatch = async (changes: PackageChanges, initial = false) => {
 		if (isCancelled()) return;
 		const plan = getChangeLogic(
-			packageGraphs, changes, session?.coverage, config, logger,
+			packageGraphs,
+			changes,
+			session?.coverage,
+			config,
+			logger,
 		);
 		if (!initial && plan.action === ChangeAction.Ignore) return;
 		if (session?.phase !== WatchSessionPhase.Active || plan.action === ChangeAction.Restart) {
@@ -142,8 +152,7 @@ export const watchPackageChanges = (
 					const changes: PackageChanges = new Map();
 					for (const [name, paths] of pending.paths) {
 						const deduped = dedupeSharedPaths([...paths], DedupePathsBy.Child).sort();
-						const processed = await filterFilesModifiedSince(deduped,
-							pending.startedAt - fileModifiedThresholdMs);
+						const processed = await filterFilesModifiedSince(deduped, pending.startedAt - fileModifiedThresholdMs);
 						if (isCancelled()) return;
 						if (processed.length) changes.set(name, processed);
 					}
@@ -153,7 +162,9 @@ export const watchPackageChanges = (
 		}, config.debounceMs);
 	};
 	const onChange = (
-		watchPath: string, name: string, filePath: string | null,
+		watchPath: string,
+		name: string,
+		filePath: string | null,
 	) => {
 		if (isCancelled()) return;
 		// Missing filenames mean the watched directory changed; rescan it rather than dropping the event.
@@ -201,9 +212,13 @@ export const watchPackageChanges = (
 			const data = assertDefined(byPath.get(path));
 			const watchPath = dirname(path);
 			const watcher = watch(
-				watchPath, { recursive: true }, (_event, filename) => {
+				watchPath,
+				{ recursive: true },
+				(_event, filename) => {
 					onChange(
-						watchPath, data.name, filename,
+						watchPath,
+						data.name,
+						filename,
 					);
 				},
 			);

@@ -1,8 +1,10 @@
 import {
-	mkdirSync, rmSync,
+	mkdirSync,
+	rmSync,
 } from 'fs';
 import {
-	writeFile, chmod,
+	writeFile,
+	chmod,
 } from 'fs/promises';
 import { join } from 'path';
 import { $ } from 'bun';
@@ -70,7 +72,10 @@ const targets = [
 ] as const;
 
 await Promise.all(targets.map(async ({
-	target, folder, os, cpu,
+	target,
+	folder,
+	os,
+	cpu,
 }) => {
 	const version = (cliPackageJson.optionalDependencies[`@package-pal/${folder}`] as string | undefined) ?? cliPackageJson.version;
 	const dirPath = join(outDir, folder);
@@ -104,7 +109,9 @@ await Promise.all(targets.map(async ({
 
 	console.log(`Writing ${packagePath}.`);
 	const writePackage = writeFile(packagePath, JSON.stringify(
-		packageContent, null, 2,
+		packageContent,
+		null,
+		2,
 	));
 
 	await Promise.all([buildExecutable, writePackage]);

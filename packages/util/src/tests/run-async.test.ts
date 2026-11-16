@@ -1,8 +1,10 @@
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	runAsync, getDeferredPromise,
+	runAsync,
+	getDeferredPromise,
 } from '@package-pal/util';
 
 test.each([
@@ -11,17 +13,15 @@ test.each([
 	Infinity,
 	0,
 	-1,
-])('Rejects invalid concurrency %s before running work',
-	async (concurrency) => {
-		let executed = false;
-		const result = await runAsync([() => {
-			executed = true;
-			return Promise.resolve('done');
-		}],
-		concurrency).catch((error: unknown) => error);
-		expect(result).toMatchObject({ message: 'Concurrency must be a positive integer.' });
-		expect(executed).toBe(false);
-	});
+])('Rejects invalid concurrency %s before running work', async (concurrency) => {
+	let executed = false;
+	const result = await runAsync([() => {
+		executed = true;
+		return Promise.resolve('done');
+	}], concurrency).catch((error: unknown) => error);
+	expect(result).toMatchObject({ message: 'Concurrency must be a positive integer.' });
+	expect(executed).toBe(false);
+});
 
 test('Stops queued work on failure and drains started tasks before rejecting', async () => {
 	const gate = getDeferredPromise();
@@ -39,13 +39,11 @@ test('Stops queued work on failure and drains started tasks before rejecting', a
 			events.push('queued');
 			return Promise.resolve();
 		},
-	],
-	2);
+	], 2);
 	let settled = false;
 	void result.then(() => {
 		settled = true;
-	},
-	() => {
+	}, () => {
 		settled = true;
 	});
 	await started.promise;
@@ -61,8 +59,7 @@ test('Returns results in task order, including empty inputs', async () => {
 	const result = runAsync([async () => {
 		await gate.promise;
 		return 1;
-	}, () => Promise.resolve(2)],
-	2);
+	}, () => Promise.resolve(2)], 2);
 	gate.resolve();
 	expect(await result).toEqual([1, 2]);
 });

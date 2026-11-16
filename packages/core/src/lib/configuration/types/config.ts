@@ -1,7 +1,8 @@
 import type { Prettify } from '@package-pal/util';
 import type * as z from 'zod/mini';
 import type {
-	LogLevel, Config as ConfigSchema,
+	LogLevel,
+	Config as ConfigSchema,
 } from '../schemas/config.ts';
 import type { BumpPackageCallbackProps } from './bump-package-callback-props.ts';
 import type { BumpPackagesReadyCallbackProps } from './bump-packages-ready-callback-props.ts';
@@ -28,7 +29,7 @@ export interface NonSchemaConfig {
 		};
 		subprocess?: { concurrency?: number | null | undefined };
 	};
-	watch?: { hooks?: {
+	watch?: {hooks?: {
 		onInit?: SubprocessCallback<void>;
 		onBeforeProcessPackage?: SubprocessCallback<ProcessPackageCallbackProps>;
 		onProcessPackage?: SubprocessCallback<ProcessPackageCallbackProps>;
@@ -37,7 +38,7 @@ export interface NonSchemaConfig {
 		onBeforePackagesReady?: SubprocessCallback<PackagesReadyCallbackProps>;
 		onPackagesReady?: SubprocessCallback<PackagesReadyCallbackProps>;
 		onAfterPackagesReady?: SubprocessCallback<PackagesReadyCallbackProps>;
-	}; };
+	};};
 }
 
 export type Config = Prettify<Readonly<SchemaConfig & NonSchemaConfig>, true>;

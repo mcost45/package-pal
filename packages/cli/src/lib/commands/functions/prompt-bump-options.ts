@@ -1,8 +1,11 @@
 import {
-	cancel, group,
+	cancel,
+	group,
 } from '@clack/prompts';
 import type {
-	BumpVersionType, PackageData, PackageGraphs,
+	BumpVersionType,
+	PackageData,
+	PackageGraphs,
 } from '@package-pal/core';
 import { assertDefined } from '@package-pal/util';
 import { selectBumpVersionType } from './select-bump-version-type.ts';
@@ -28,8 +31,7 @@ export const promptBumpOptions = async (options: {
 		}>({
 			packageName: () => Promise.resolve(options.packageName ?? selectPackage(options.packageData, options.rootDir)),
 			type: ({ results }) => Promise.resolve(options.type
-				?? selectBumpVersionType(assertDefined(options.packageGraphs.dependencies.get(assertDefined(results.packageName))).packageData,
-					options.preId)),
+				?? selectBumpVersionType(assertDefined(options.packageGraphs.dependencies.get(assertDefined(results.packageName))).packageData, options.preId)),
 			cascade: ({ results }) => {
 				if (options.cascade !== undefined) return Promise.resolve(options.cascade);
 				if (
@@ -39,10 +41,9 @@ export const promptBumpOptions = async (options: {
 					return;
 				return selectCascadeBumpVersionType();
 			},
-		},
-		{ onCancel: () => {
+		}, {onCancel: () => {
 			throw new BumpCancelledError();
-		} });
+		}});
 	} catch (error) {
 		if (!(error instanceof BumpCancelledError)) throw error;
 		cancel('Bump cancelled. No files changed.');

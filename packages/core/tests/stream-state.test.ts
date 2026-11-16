@@ -1,5 +1,6 @@
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import { getLineBufferedWriter } from '../src/lib/process/functions/get-line-buffered-writer.ts';
 import {
@@ -28,7 +29,9 @@ test.each([
 test('Line writers distinguish reusable flush from terminal end', () => {
 	const lines: string[] = [];
 	const writer = getLineBufferedWriter(
-		'>', undefined, (line) => {
+		'>',
+		undefined,
+		(line) => {
 			lines.push(line);
 		},
 	);

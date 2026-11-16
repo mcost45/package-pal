@@ -14,7 +14,9 @@ export const formatUnknownError = (error: unknown) => {
 	if (typeof error === 'object') {
 		try {
 			const message = JSON.stringify(
-				error, null, 2,
+				error,
+				null,
+				2,
 			);
 
 			if (message.length <= maxStringifyLen) {

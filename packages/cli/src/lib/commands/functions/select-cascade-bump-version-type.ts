@@ -1,5 +1,6 @@
 import {
-	isCancel, select,
+	isCancel,
+	select,
 } from '@clack/prompts';
 import { BumpVersionType } from '@package-pal/core';
 import { getTerminalInput } from '../../terminal-input.ts';

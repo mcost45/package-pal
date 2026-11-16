@@ -4,11 +4,16 @@ import { prepareBinary } from './functions/prepare-binary.js';
 
 try {
 	const {
-		platform, targetPackage,
+		platform,
+		targetPackage,
 	} = getPlatformInfo();
 
 	const {
-		outputBinDir, binExecutableName, outputBinPath, targetBinPath, expectedVersion,
+		outputBinDir,
+		binExecutableName,
+		outputBinPath,
+		targetBinPath,
+		expectedVersion,
 	} = getPathInfo({
 		platform,
 		targetPackage,

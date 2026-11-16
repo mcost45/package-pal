@@ -62,7 +62,9 @@ export const startProcess = (command: string[], options: {
 		});
 	const diagnostic = (message: string, cause?: unknown) => new Error(`${message}\nCommand: ${command.join(' ')}\n${output()}`, { cause });
 	const waitUntil = (
-		matches: () => boolean, description: string, timeoutMs: number,
+		matches: () => boolean,
+		description: string,
+		timeoutMs: number,
 	) => new Promise<void>((resolve, reject) => {
 		const finish = (error?: Error) => {
 			clearTimeout(timeout);
@@ -127,7 +129,9 @@ export const startProcess = (command: string[], options: {
 			terminationFailure = await terminate();
 			// Drain inherited pipes before considering teardown complete.
 			await waitUntil(
-				() => finished, 'process tree shutdown', processTimeoutMs,
+				() => finished,
+				'process tree shutdown',
+				processTimeoutMs,
 			);
 		} catch (error) {
 			if (child.exitCode === null) child.kill('SIGKILL');
@@ -148,11 +152,15 @@ export const startProcess = (command: string[], options: {
 			() => {
 				pattern.lastIndex = 0;
 				return pattern.test(output());
-			}, `output matching ${String(pattern)}`, timeoutMs,
+			},
+			`output matching ${String(pattern)}`,
+			timeoutMs,
 		),
 		waitForExit: async (timeoutMs = processTimeoutMs) => {
 			await waitUntil(
-				() => finished, 'process completion', timeoutMs,
+				() => finished,
+				'process completion',
+				timeoutMs,
 			);
 			if (readError) throw diagnostic('Failed to read process output.', readError);
 			return {

@@ -46,7 +46,9 @@ class TerminalInput extends PassThrough {
 	}
 
 	override _transform(
-		chunk: Buffer, encoding: BufferEncoding, callback: TransformCallback,
+		chunk: Buffer,
+		encoding: BufferEncoding,
+		callback: TransformCallback,
 	) {
 		if (this.state === InputState.Closed || this.state === InputState.Created) {
 			callback();
@@ -62,7 +64,9 @@ class TerminalInput extends PassThrough {
 			return;
 		}
 		super._transform(
-			chunk, encoding, callback,
+			chunk,
+			encoding,
+			callback,
 		);
 	}
 

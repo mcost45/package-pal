@@ -5,7 +5,8 @@ import { getPlatformInfo } from './get-platform-info.js';
 
 export const launchFallback = async () => {
 	const {
-		platform, targetPackage,
+		platform,
+		targetPackage,
 	} = getPlatformInfo();
 	const paths = getPathInfo({
 		platform,

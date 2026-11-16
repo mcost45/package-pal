@@ -1,6 +1,9 @@
 import type { XML } from 'bun';
 import {
-	attribute, elementText, elements, propertyGroups,
+	attribute,
+	elementText,
+	elements,
+	propertyGroups,
 } from './xml.ts';
 
 export const collectPropertiesFromDom = (

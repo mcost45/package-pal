@@ -1,9 +1,11 @@
 import { styleText } from 'util';
 import type {
-	Logger, PackageData,
+	Logger,
+	PackageData,
 } from '@package-pal/core';
 import {
-	normalisePath, formatUnknownError,
+	normalisePath,
+	formatUnknownError,
 } from '@package-pal/util';
 import type { MsbuildScanContext } from '../types/msbuild-scan-context.ts';
 import { parseMsbuild } from './parse-msbuild.ts';
@@ -31,18 +33,22 @@ export async function* processAndYieldProjects(
 	if (unyieldedPaths.length === 0) return;
 
 	const fileEntries = await readProjects(
-		unyieldedPaths, context.pathToName, logger,
+		unyieldedPaths,
+		context.pathToName,
+		logger,
 	);
 	for (const entry of fileEntries) {
 		try {
 			const packageData = parseMsbuild(
-				entry.path, entry.text, entry.dom, context,
+				entry.path,
+				entry.text,
+				entry.dom,
+				context,
 			);
 			logger?.debug(styleText('dim', `Successfully read MSBuild project in '${entry.path}'.`));
 			yield packageData;
 		} catch (e: unknown) {
-			logger?.debug(styleText('dim',
-				`Failed to parse MSBuild project in '${entry.path}' - ${formatUnknownError(e)}.`));
+			logger?.debug(styleText('dim', `Failed to parse MSBuild project in '${entry.path}' - ${formatUnknownError(e)}.`));
 		}
 	}
 }

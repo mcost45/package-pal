@@ -1,6 +1,7 @@
 import { dirname } from 'path';
 import {
-	assertDefined, runAsync,
+	assertDefined,
+	runAsync,
 } from '@package-pal/util';
 import type { Logger } from '../../configuration/types/logger.ts';
 import { getPackageExecutionGroups } from '../../graph/functions/get-package-execution-groups.ts';

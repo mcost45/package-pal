@@ -1,9 +1,13 @@
 import { join } from 'path';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	bunCommand, startCli, withWorkspace, writePackage,
+	bunCommand,
+	startCli,
+	withWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
@@ -15,8 +19,7 @@ test.concurrent.each([
 	'Ignores empty watch error patterns ($marker)',
 	({ marker }) => withWorkspace(async (root) => {
 		await writePackage(root, 'pkg');
-		await Bun.write(join(root, 'ppal.config.ts'),
-			`export default {
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: 'pkg', logLevel: 'silent',
   watch: { debounceMs: 20, subprocess: {
     matchLongRunningOutputAsErrored: ${JSON.stringify(marker)},
@@ -64,14 +67,15 @@ test.concurrent.each([
 ])(
 	'Blocks cycle readiness during error handling (async=$asynchronous, after-ready=$afterReady, recovered=$recovered)',
 	({
-		asynchronous, afterReady, recovered,
+		asynchronous,
+		afterReady,
+		recovered,
 	}) => withWorkspace(async (root) => {
 		await writePackage(root, 'pkg');
 		const script = join(root, 'worker.ts');
 		const gate = join(root, 'allow-error');
-		await Bun.write(script,
-			afterReady
-				? `
+		await Bun.write(script, afterReady
+			? `
 import { watch } from 'fs';
 const watcher = watch(${JSON.stringify(root)}, (_event, filename) => {
   if (filename !== 'allow-error') return;
@@ -80,10 +84,9 @@ const watcher = watch(${JSON.stringify(root)}, (_event, filename) => {
 });
 process.stdout.write('WORKER_READY\\n');
 `
-				: 'process.stdout.write("WORKER_READY WORKER_ERROR\\n");');
+			: 'process.stdout.write("WORKER_READY WORKER_ERROR\\n");');
 		const command = bunCommand(script);
-		await Bun.write(join(root, 'ppal.config.ts'),
-			`const errorStarted = Promise.withResolvers();
+		await Bun.write(join(root, 'ppal.config.ts'), `const errorStarted = Promise.withResolvers();
 export default {
   adapter: 'package-json', packages: 'pkg',
   watch: { debounceMs: 20, subprocess: {
@@ -122,8 +125,7 @@ test.concurrent.each([
 	'Recovers after a failed %s without reporting readiness',
 	failingHook => withWorkspace(async (root) => {
 		await writePackage(root, 'pkg');
-		await Bun.write(join(root, 'ppal.config.ts'),
-			`
+		await Bun.write(join(root, 'ppal.config.ts'), `
 const hook = (name, props) => {
   if (!props.totalChanges.size) return;
   const cycle = [...props.totalChanges.values()].flat().some(path => path.endsWith('/second.ts')) ? 'second' : 'first';

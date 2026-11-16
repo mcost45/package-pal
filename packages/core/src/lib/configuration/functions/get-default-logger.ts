@@ -1,5 +1,6 @@
 import {
-	assertDefined, noOp,
+	assertDefined,
+	noOp,
 } from '@package-pal/util';
 import type { SchemaLogLevel } from '../types/config.ts';
 import type { Logger } from '../types/logger.ts';

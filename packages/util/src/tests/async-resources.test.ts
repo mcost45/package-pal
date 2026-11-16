@@ -1,8 +1,12 @@
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	getCachedPromise, getDeferredPromise, KeyedTaskQueue, mergeAsyncIters,
+	getCachedPromise,
+	getDeferredPromise,
+	KeyedTaskQueue,
+	mergeAsyncIters,
 } from '@package-pal/util';
 
 test('Per-key queues serialize edits, recover from errors, and allow unrelated keys to progress', async () => {
@@ -37,14 +41,20 @@ test('Per-key queues serialize edits, recover from errors, and allow unrelated k
 test('Promise caches deduplicate loads and retry rejected loads', async () => {
 	const cache = new Map<string, Promise<number>>();
 	const first = getCachedPromise(
-		cache, 'key', () => Promise.reject(new Error('read')),
+		cache,
+		'key',
+		() => Promise.reject(new Error('read')),
 	);
 	expect(getCachedPromise(
-		cache, 'key', () => Promise.resolve(0),
+		cache,
+		'key',
+		() => Promise.resolve(0),
 	)).toBe(first);
 	expect(await first.catch((error: unknown) => error)).toMatchObject({ message: 'read' });
 	expect(await getCachedPromise(
-		cache, 'key', () => Promise.resolve(42),
+		cache,
+		'key',
+		() => Promise.resolve(42),
 	)).toBe(42);
 });
 
@@ -69,7 +79,7 @@ test('Merged iterators close unfinished sources when the consumer stops', async 
 test('Merged iterators preserve the original failure and settle cleanup on every source', async () => {
 	const failure = new Error('source');
 	const closed = new Set<number>();
-	const sources: AsyncIterable<number>[] = [0, 1].map(index => ({ [Symbol.asyncIterator]() {
+	const sources: AsyncIterable<number>[] = [0, 1].map(index => ({[Symbol.asyncIterator]() {
 		return {
 			next: () => Promise.reject(failure),
 			return: () => {
@@ -77,7 +87,7 @@ test('Merged iterators preserve the original failure and settle cleanup on every
 				return Promise.reject(new Error('cleanup'));
 			},
 		};
-	} }));
+	}}));
 	const collect = async () => {
 		for await (const _value of mergeAsyncIters(sources)) {
 			/* Consume until failure. */

@@ -22,7 +22,8 @@ export interface SubprocessOptions {
 export const runSubprocess = async (opts: SubprocessOptions): Promise<SubprocessResult> => {
 	if (opts.signal?.aborted) return { state: ExitState.Cancelled };
 	const {
-		commands, stderrProcessor,
+		commands,
+		stderrProcessor,
 	} = getCommandsForShell(opts.shellCommand);
 	const subprocess = Bun.spawn(commands, {
 		stdout: 'pipe',
@@ -47,8 +48,7 @@ export const runSubprocess = async (opts: SubprocessOptions): Promise<Subprocess
 				pid,
 				'/T',
 				'/F',
-			],
-			{
+			], {
 				stdin: 'ignore',
 				stdout: 'ignore',
 				stderr: 'ignore',
@@ -70,7 +70,9 @@ export const runSubprocess = async (opts: SubprocessOptions): Promise<Subprocess
 		});
 	};
 	opts.signal?.addEventListener(
-		'abort', abort, { once: true },
+		'abort',
+		abort,
+		{ once: true },
 	);
 	if (opts.signal?.aborted) abort();
 	try {
@@ -112,8 +114,7 @@ export const runSubprocess = async (opts: SubprocessOptions): Promise<Subprocess
 				exitCode,
 			};
 		if (exitCode !== 0) {
-			opts.logger?.error(styleText('red',
-				`'${opts.debugName}' command '${opts.shellCommand}' with PID ${pid} failed with exit code ${exitCode.toString()}.`));
+			opts.logger?.error(styleText('red', `'${opts.debugName}' command '${opts.shellCommand}' with PID ${pid} failed with exit code ${exitCode.toString()}.`));
 			return {
 				state: ExitState.Errored,
 				exitCode,

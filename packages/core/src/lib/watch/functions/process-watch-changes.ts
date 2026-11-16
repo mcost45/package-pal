@@ -1,6 +1,7 @@
 import { dirname } from 'path';
 import {
-	assertDefined, runAsync,
+	assertDefined,
+	runAsync,
 } from '@package-pal/util';
 import type { ActivatedWatchConfig } from '../../configuration/types/activated-config.ts';
 import type { Logger } from '../../configuration/types/logger.ts';

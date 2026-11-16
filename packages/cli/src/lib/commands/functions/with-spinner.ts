@@ -4,7 +4,10 @@ import { getTerminalInput } from '../../terminal-input.ts';
 
 /** Use for read-only work; leave hook and subprocess output visible during writes. */
 export const withSpinner = async <T>(
-	enabled: boolean, message: string, task: () => Promise<T>, completed: (result: T) => string,
+	enabled: boolean,
+	message: string,
+	task: () => Promise<T>,
+	completed: (result: T) => string,
 ) => {
 	if (!enabled) return task();
 	const input = getTerminalInput();

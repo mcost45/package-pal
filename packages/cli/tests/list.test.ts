@@ -1,49 +1,69 @@
 import { join } from 'path';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import {
-	bunCommand, runCli, withWorkspace, writePackage,
+	bunCommand,
+	runCli,
+	withWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
 const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
-	await Bun.write(join(root, 'ppal.config.ts'),
-		'export default { adapter: "package-json", packages: "*" };');
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "package-json", packages: "*" };');
 	await run(root);
 });
 const diamond = async (root: string, deep = false) => {
 	await writePackage(
-		root, 'A', '1.0.0', {
+		root,
+		'A',
+		'1.0.0',
+		{
 			B: '*',
 			C: '*',
 		},
 	);
 	await writePackage(
-		root, 'B', '2.0.0', { D: '*' },
+		root,
+		'B',
+		'2.0.0',
+		{ D: '*' },
 	);
 	await writePackage(
-		root, 'C', '3.0.0', { D: '*' },
+		root,
+		'C',
+		'3.0.0',
+		{ D: '*' },
 	);
 	await writePackage(
-		root, 'D', '4.0.0', deep ? { E: '*' } : {},
+		root,
+		'D',
+		'4.0.0',
+		deep ? { E: '*' } : {},
 	);
 	if (deep) await writePackage(
-		root, 'E', '5.0.0',
+		root,
+		'E',
+		'5.0.0',
 	);
 };
 
 test.concurrent(
-	'Lists dependencies as a tree through the CLI', () => withFixture(async (root) => {
+	'Lists dependencies as a tree through the CLI',
+	() => withFixture(async (root) => {
 		await diamond(root);
 		const result = await runCli(root, ['list', '--reverse']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('A@1.0.0\n├── B@2.0.0\n│   └── D@4.0.0\n└── C@3.0.0\n    └── D@4.0.0');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Lists dependencies of the selected package', () => withFixture(async (root) => {
+	'Lists dependencies of the selected package',
+	() => withFixture(async (root) => {
 		await diamond(root);
 		const result = await runCli(root, [
 			'list',
@@ -52,20 +72,24 @@ test.concurrent(
 		]);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('B@2.0.0\n└── D@4.0.0');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Abbreviates repeated dependency subtrees by default', () => withFixture(async (root) => {
+	'Abbreviates repeated dependency subtrees by default',
+	() => withFixture(async (root) => {
 		await diamond(root, true);
 		const result = await runCli(root, ['list', '--reverse']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('A@1.0.0\n├── B@2.0.0\n│   └── D@4.0.0\n│       └── E@5.0.0\n└── C@3.0.0\n    └── D@4.0.0 ...');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Expands repeated dependency subtrees with --full', () => withFixture(async (root) => {
+	'Expands repeated dependency subtrees with --full',
+	() => withFixture(async (root) => {
 		await diamond(root, true);
 		const result = await runCli(root, [
 			'list',
@@ -74,74 +98,105 @@ test.concurrent(
 		]);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('A@1.0.0\n├── B@2.0.0\n│   └── D@4.0.0\n│       └── E@5.0.0\n└── C@3.0.0\n    └── D@4.0.0\n        └── E@5.0.0');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Reports an unknown package with an actionable CLI failure', () => withFixture(async (root) => {
+	'Reports an unknown package with an actionable CLI failure',
+	() => withFixture(async (root) => {
 		await diamond(root);
 		const result = await runCli(root, ['list', 'NON_EXISTENT']);
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain('Package "NON_EXISTENT" not found in the workspace.');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Lists dependents by default', () => withFixture(async (root) => {
+	'Lists dependents by default',
+	() => withFixture(async (root) => {
 		await diamond(root);
 		const result = await runCli(root, ['list']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('D@4.0.0\n├── B@2.0.0\n│   └── A@1.0.0\n└── C@3.0.0\n    └── A@1.0.0');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Marks a circular dependency without looping', () => withFixture(async (root) => {
+	'Marks a circular dependency without looping',
+	() => withFixture(async (root) => {
 		await writePackage(
-			root, 'X', '1.0.0', { Y: '*' },
+			root,
+			'X',
+			'1.0.0',
+			{ Y: '*' },
 		);
 		await writePackage(
-			root, 'Y', '2.0.0', { X: '*' },
+			root,
+			'Y',
+			'2.0.0',
+			{ X: '*' },
 		);
 		const result = await runCli(root, ['list', '--reverse']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('X@1.0.0\n└── Y@2.0.0\n    └── X@1.0.0 (circular)');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Orders tree roots and siblings by dependency order with alphabetical ties', () => withFixture(async (root) => {
+	'Orders tree roots and siblings by dependency order with alphabetical ties',
+	() => withFixture(async (root) => {
 		await writePackage(root, 'Z');
 		await writePackage(root, 'W');
 		await writePackage(
-			root, 'X', '1.0.0', {
+			root,
+			'X',
+			'1.0.0',
+			{
 				Y: '*',
 				V: '*',
 			},
 		);
 		await writePackage(root, 'V');
 		await writePackage(
-			root, 'Y', '1.0.0', { U: '*' },
+			root,
+			'Y',
+			'1.0.0',
+			{ U: '*' },
 		);
 		await writePackage(root, 'U');
 		const result = await runCli(root, ['list', '--reverse']);
 		expect(result.code).toBe(0);
 		expect(result.stdout.trim()).toBe('W@1.0.0\n\nX@1.0.0\n├── V@1.0.0\n└── Y@1.0.0\n    └── U@1.0.0\n\nZ@1.0.0');
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );
 
 test.concurrent(
-	'Lists packages in the same dependency order reported and executed by for-each', () => withFixture(async (root) => {
+	'Lists packages in the same dependency order reported and executed by for-each',
+	() => withFixture(async (root) => {
 		await writePackage(
-			root, 'Worker', '1.0.0', { Middle: '*' },
+			root,
+			'Worker',
+			'1.0.0',
+			{ Middle: '*' },
 		);
 		await writePackage(
-			root, 'Middle', '1.0.0', { Lib: '*' },
+			root,
+			'Middle',
+			'1.0.0',
+			{ Lib: '*' },
 		);
 		await writePackage(root, 'Lib');
 		await writePackage(root, 'Independent');
 		await writePackage(
-			root, 'App', '1.0.0', { Lib: '*' },
+			root,
+			'App',
+			'1.0.0',
+			{ Lib: '*' },
 		);
 		const expected = [
 			'Independent',
@@ -181,5 +236,6 @@ test.concurrent(
 			'Middle',
 			'Lib',
 		]);
-	}), integrationTestTimeoutMs,
+	}),
+	integrationTestTimeoutMs,
 );

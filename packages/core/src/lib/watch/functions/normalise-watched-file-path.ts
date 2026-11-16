@@ -1,5 +1,7 @@
 import {
-	basename, dirname, join,
+	basename,
+	dirname,
+	join,
 } from 'path';
 
 const removeTrailing = [

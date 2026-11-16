@@ -1,7 +1,7 @@
 import type { ExitState } from './exit-state.ts';
 
-export type SubprocessResult
-	= | {
+export type SubprocessResult =
+	| {
 		state: typeof ExitState.Completed;
 		exitCode: 0;
 	}

@@ -1,14 +1,22 @@
 import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 import {
-	join, resolve, sep,
+	join,
+	resolve,
+	sep,
 } from 'path';
 import {
-	assertDefined, getDeferredPromise, noOp, normalisePath,
+	assertDefined,
+	getDeferredPromise,
+	noOp,
+	normalisePath,
 } from '@package-pal/util';
 import type { DeferredPromise } from '@package-pal/util';
 import {
-	afterAll, expect, mock, test,
+	afterAll,
+	expect,
+	mock,
+	test,
 } from 'bun:test';
 
 // Substitute only OS event delivery and stat timing. The public API, graph logic,
@@ -31,13 +39,17 @@ const delayedStats = new Map<string, {
 const key = (path: string) => normalisePath(resolve(path));
 await mock.module('fs', () => ({
 	...nativeFs,
-	watch: new Proxy(nativeFs.watch, { apply(
-		target, receiver, args: unknown[],
+	watch: new Proxy(nativeFs.watch, {apply(
+		target,
+		receiver,
+		args: unknown[],
 	): fs.FSWatcher {
 		const directory = key(String(args[0]));
 		if (!controlledDirectories.has(directory))
 			return Reflect.apply(
-				target, receiver, args,
+				target,
+				receiver,
+				args,
 			) as fs.FSWatcher;
 		const listener = args.at(-1) as fs.WatchListener<string>;
 		const watcher = nativeFs.watch(String(args[0]), { recursive: true });
@@ -53,24 +65,31 @@ await mock.module('fs', () => ({
 			closed: closed.promise,
 		});
 		return watcher;
-	} }),
+	}}),
 }));
 await mock.module('fs/promises', () => ({
 	...nativePromises,
-	stat: new Proxy(nativePromises.stat, { apply(
-		target, receiver, args: unknown[],
+	stat: new Proxy(nativePromises.stat, {apply(
+		target,
+		receiver,
+		args: unknown[],
 	) {
 		const read = () => Reflect.apply(
-			target, receiver, args,
+			target,
+			receiver,
+			args,
 		) as ReturnType<typeof nativePromises.stat>;
 		const delay = delayedStats.get(key(String(args[0])));
 		if (!delay) return read();
 		delay.entered.resolve();
 		return delay.release.promise.then(read);
-	} }),
+	}}),
 }));
 const {
-	getPackageGraphs, readPackagePalConfig, watchPackages, WatchPhase,
+	getPackageGraphs,
+	readPackagePalConfig,
+	watchPackages,
+	WatchPhase,
 }
 	= await import('@package-pal/core');
 type WatchConfig = Awaited<ReturnType<typeof readPackagePalConfig>>['config']['watch'];
@@ -82,8 +101,7 @@ interface WatchFixture {
 	subscription: NonNullable<ReturnType<typeof subscriptions.get>>;
 }
 
-const withWatch = async (hooks: Partial<WatchConfig['hooks']>,
-	run: (fixture: WatchFixture) => Promise<void>) => {
+const withWatch = async (hooks: Partial<WatchConfig['hooks']>, run: (fixture: WatchFixture) => Promise<void>) => {
 	const root = nativeFs.mkdtempSync(join(import.meta.dirname, 'temp-watch-'));
 	const removeRoot = () => {
 		if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep))
@@ -164,13 +182,14 @@ afterAll(async () => {
 test.concurrent('Retains file changes delivered while the preceding batch is being filtered', async () => {
 	const secondReady = getDeferredPromise();
 	const seen: string[] = [];
-	await withWatch({ onPackagesReady: (props) => {
+	await withWatch({onPackagesReady: (props) => {
 		const paths = [...props.totalChanges.values()].flat();
 		seen.push(...paths);
 		if (paths.some(path => path.endsWith('/second.ts'))) secondReady.resolve();
-	} },
-	async ({
-		handle, directory, subscription,
+	}}, async ({
+		handle,
+		directory,
+		subscription,
 	}) => {
 		await handle.ready;
 		const entered = getDeferredPromise();
@@ -203,9 +222,10 @@ test.concurrent('Closing during initialization prevents late commands and readin
 		onPackagesReady: () => {
 			becameReady = true;
 		},
-	},
-	async ({
-		handle, errors, subscription,
+	}, async ({
+		handle,
+		errors,
+		subscription,
 	}) => {
 		await entered.promise;
 		const closed = handle.close();
@@ -221,11 +241,12 @@ test.concurrent('Closing during initialization prevents late commands and readin
 
 test.concurrent('Closing during filtering prevents package processing', async () => {
 	let processed = false;
-	await withWatch({ onProcessPackage: () => {
+	await withWatch({onProcessPackage: () => {
 		processed = true;
-	} },
-	async ({
-		handle, directory, subscription,
+	}}, async ({
+		handle,
+		directory,
+		subscription,
 	}) => {
 		await handle.ready;
 		const entered = getDeferredPromise();
@@ -261,38 +282,38 @@ test.concurrent.each([
 		hook: 'onBeforePackagesReady',
 		command: true,
 	},
-])('Initialization failure is observable without declaring readiness (hook=$hook, command=$command)',
-	async ({
-		hook, command,
-	}) => {
-		const failure = new Error('initialization failed');
-		let becameReady = false;
-		await withWatch({
-			[hook]: () => {
-				if (command) return 'exit 7';
-				throw failure;
-			},
-			onPackagesReady: () => {
-				becameReady = true;
-			},
+])('Initialization failure is observable without declaring readiness (hook=$hook, command=$command)', async ({
+	hook,
+	command,
+}) => {
+	const failure = new Error('initialization failed');
+	let becameReady = false;
+	await withWatch({
+		[hook]: () => {
+			if (command) return 'exit 7';
+			throw failure;
 		},
-		async ({ handle }) => {
-			const readiness: unknown = await handle.ready.catch((error: unknown) => error);
-			if (command) {
-				expect(readiness).toMatchObject({
-					message: hook === 'onInit' ? 'Watch initialization failed.' : 'Watch hook \'before packages ready\' failed.',
-					exitCode: 7,
-				});
-			} else expect(readiness).toBe(failure);
-			const closure: unknown = await handle.closed.catch((error: unknown) => error);
-			expect(closure).toBe(readiness);
-			expect(handle.phase).toBe(WatchPhase.Failed);
-			expect(becameReady).toBe(false);
-		});
+		onPackagesReady: () => {
+			becameReady = true;
+		},
+	}, async ({ handle }) => {
+		const readiness: unknown = await handle.ready.catch((error: unknown) => error);
+		if (command) {
+			expect(readiness).toMatchObject({
+				message: hook === 'onInit' ? 'Watch initialization failed.' : 'Watch hook \'before packages ready\' failed.',
+				exitCode: 7,
+			});
+		} else expect(readiness).toBe(failure);
+		const closure: unknown = await handle.closed.catch((error: unknown) => error);
+		expect(closure).toBe(readiness);
+		expect(handle.phase).toBe(WatchPhase.Failed);
+		expect(becameReady).toBe(false);
 	});
+});
 
 test.concurrent('Filesystem watcher errors close the lifecycle and remain observable', () => withWatch({}, async ({
-	handle, subscription,
+	handle,
+	subscription,
 }) => {
 	await handle.ready;
 	const failure = new Error('watch failed');

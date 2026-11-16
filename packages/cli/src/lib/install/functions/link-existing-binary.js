@@ -9,7 +9,9 @@ import {
 	symlinkSync,
 } from 'fs';
 import {
-	dirname, join, resolve,
+	dirname,
+	join,
+	resolve,
 } from 'path';
 import { removeStagingDirectory } from './remove-staging-directory.js';
 
@@ -18,7 +20,9 @@ import { removeStagingDirectory } from './remove-staging-directory.js';
  * @param {{ platform: typeof process.platform, targetBinPath: string, outputBinPath: string }} options
  */
 export const linkExistingBinary = ({
-	platform, targetBinPath, outputBinPath,
+	platform,
+	targetBinPath,
+	outputBinPath,
 }) => {
 	const parent = dirname(resolve(outputBinPath));
 	mkdirSync(parent, { recursive: true });

@@ -1,22 +1,28 @@
 import { join } from 'path';
 import { assertDefined } from '@package-pal/util';
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import packageJson from '../package.json';
 import {
-	runCli, startCli, withWorkspace, writePackage,
+	runCli,
+	startCli,
+	withWorkspace,
+	writePackage,
 } from './fixtures.ts';
 import { integrationTestTimeoutMs } from './process.ts';
 
 const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(async (root) => {
-	await Bun.write(join(root, 'ppal.config.ts'),
-		`
+	await Bun.write(join(root, 'ppal.config.ts'), `
 console.log('CONFIG_OUTPUT');
 console.dir({ config: 'CONFIG_DETAILS' });
 export default { adapter: 'package-json', packages: '*', logLevel: 'debug' };`);
 	await writePackage(
-		root, 'app', '1.0.0', { lib: '*' },
+		root,
+		'app',
+		'1.0.0',
+		{ lib: '*' },
 	);
 	await writePackage(root, 'lib');
 	await run(root);
@@ -77,7 +83,7 @@ test.concurrent.each([
 			'lib',
 			'patch',
 		],
-		data: { packages: [{
+		data: {packages: [{
 			name: 'lib',
 			path: 'lib/package.json',
 			previousVersion: '1.0.0',
@@ -87,12 +93,13 @@ test.concurrent.each([
 			path: 'app/package.json',
 			previousVersion: '1.0.0',
 			version: '1.0.0',
-		}] },
+		}]},
 	},
 ])(
 	'Returns structured results for $args',
 	({
-		args, data,
+		args,
+		data,
 	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args]);
 		expect(result.code).toBe(0);
@@ -105,10 +112,10 @@ test.concurrent.each([
 		if (args[0] === 'for-each') expect(result.stderr).toContain('CHILD_OUTPUT');
 		if (args[0] === 'bump') {
 			const listed = await runCli(root, ['list', '--json']);
-			const { data } = JSON.parse(listed.stdout) as { data: { packages: {
+			const { data } = JSON.parse(listed.stdout) as {data: {packages: {
 				name: string;
 				version: string;
-			}[]; }; };
+			}[];};};
 			expect(data.packages.find(pkg => pkg.name === 'lib')?.version).toBe('1.0.1');
 		}
 	}),
@@ -173,7 +180,9 @@ test.concurrent.each([
 ])(
 	'Reports exit $code for $args',
 	({
-		args, code, message,
+		args,
+		code,
+		message,
 	}) => withFixture(async (root) => {
 		const result = await runCli(root, [...args, '--json']);
 		expect(result.code).toBe(code);
@@ -273,11 +282,11 @@ test.concurrent.each([
 ])(
 	'Preserves hook exit $code in text and JSON output',
 	({
-		hook, code,
+		hook,
+		code,
 	}) => withFixture(async (root) => {
 		for (const json of [false, true]) {
-			await Bun.write(join(root, 'ppal.config.ts'),
-				`export default {
+			await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
   bump: { hooks: { onPackagesReady: ${hook} } },
 };`);
@@ -320,20 +329,17 @@ test.concurrent.each([
 ])(
 	'Reports dependency updates stored in an MSBuild %s file',
 	location => withFixture(async (root) => {
-		await Bun.write(join(root, 'ppal.config.ts'),
-			`export default {
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'msbuild', packages: '**/*.csproj', logLevel: 'silent',
 };`);
 		const central = location !== 'property';
 		const backingPath = join(root, central ? 'Directory.Packages.props' : 'Versions.props');
-		await Bun.write(backingPath,
-			central
-				? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
-				: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
-		await Bun.write(join(root, 'lib/Lib.csproj'),
-			location === 'central-source'
-				? '<Project/>'
-				: '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
+		await Bun.write(backingPath, central
+			? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
+			: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
+		await Bun.write(join(root, 'lib/Lib.csproj'), location === 'central-source'
+			? '<Project/>'
+			: '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
 		const appPath = join(root, 'app/App.csproj');
 		const appContent = `<Project><PropertyGroup><Version>2.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${location === 'property' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`;
 		await Bun.write(appPath, appContent);
@@ -346,7 +352,7 @@ test.concurrent.each([
 			'--exact',
 		]);
 		expect(result.code).toBe(0);
-		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({data: {packages: [
 			{
 				name: 'Lib',
 				path: 'lib/Lib.csproj',
@@ -365,7 +371,7 @@ test.concurrent.each([
 				previousVersion: '2.0.0',
 				version: '2.0.0',
 			},
-		] } });
+		]}});
 		expect(await Bun.file(appPath).text()).toBe(appContent);
 		expect(await Bun.file(backingPath).text()).toContain(central ? 'Version="2.0.0"' : '<LibVersion>2.0.0</LibVersion>');
 	}),
@@ -376,7 +382,10 @@ test.concurrent(
 	'Excludes unchanged dependents from bump results',
 	() => withFixture(async (root) => {
 		await writePackage(
-			root, 'app', '1.0.0', { lib: '^1.0.0' },
+			root,
+			'app',
+			'1.0.0',
+			{ lib: '^1.0.0' },
 		);
 		const result = await runCli(root, [
 			'bump',
@@ -385,11 +394,11 @@ test.concurrent(
 			'patch',
 		]);
 		expect(result.code).toBe(0);
-		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({data: {packages: [{
 			name: 'lib',
 			previousVersion: '1.0.0',
 			version: '1.0.1',
-		}] } });
+		}]}});
 	}),
 	integrationTestTimeoutMs,
 );
@@ -406,7 +415,7 @@ test.concurrent(
 			'minor',
 		]);
 		expect(result.code).toBe(0);
-		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: { packages: [{
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({data: {packages: [{
 			name: 'lib',
 			previousVersion: '1.0.0',
 			version: '1.0.1',
@@ -414,7 +423,7 @@ test.concurrent(
 			name: 'app',
 			previousVersion: '1.0.0',
 			version: '1.1.0',
-		}] } });
+		}]}});
 	}),
 	integrationTestTimeoutMs,
 );
@@ -423,7 +432,10 @@ test.concurrent.each([false, true])(
 	'Reports cycles with --error=%s',
 	error => withFixture(async (root) => {
 		await writePackage(
-			root, 'lib', '1.0.0', { app: '*' },
+			root,
+			'lib',
+			'1.0.0',
+			{ app: '*' },
 		);
 		const result = await runCli(root, [
 			'check-circular',
@@ -433,11 +445,11 @@ test.concurrent.each([false, true])(
 		expect(result.code).toBe(error ? 1 : 0);
 		expect(JSON.parse(result.stdout)).toMatchObject({
 			code: error ? 1 : 0,
-			data: { cycles: [[
+			data: {cycles: [[
 				'app',
 				'lib',
 				'app',
-			]] },
+			]]},
 		});
 	}),
 	integrationTestTimeoutMs,
@@ -446,8 +458,7 @@ test.concurrent.each([false, true])(
 test.concurrent(
 	'Streams watch output as JSON across file changes',
 	() => withFixture(async (root) => {
-		await Bun.write(join(root, 'ppal.config.ts'),
-			`export default {
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
   watch: { debounceMs: 20, hooks: {
     onPackagesReady: props => console.log(props.totalChanges.size ? 'WATCH_CHANGED' : 'WATCH_READY'),
@@ -510,10 +521,12 @@ test.concurrent.each([
 ])(
 	'Reports watch startup failure as a JSON result (hook=$hookName, exit=$code)',
 	({
-		hookName, hook, code, message,
+		hookName,
+		hook,
+		code,
+		message,
 	}) => withFixture(async (root) => {
-		await Bun.write(join(root, 'ppal.config.ts'),
-			`export default {
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'package-json', packages: '*', logLevel: 'silent',
   watch: { hooks: { ${hookName}: ${hook} } },
 };`);
@@ -547,7 +560,7 @@ test.concurrent(
 			'lib',
 		]);
 		expect(result.code).toBe(0);
-		expect(JSON.parse(result.stdout) as unknown).toMatchObject({ data: {
+		expect(JSON.parse(result.stdout) as unknown).toMatchObject({data: {
 			direction: 'dependencies',
 			packages: [{
 				name: 'lib',
@@ -556,7 +569,7 @@ test.concurrent(
 				dependencies: [],
 				dependents: ['app'],
 			}],
-		} });
+		}});
 	}),
 	integrationTestTimeoutMs,
 );

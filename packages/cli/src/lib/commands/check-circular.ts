@@ -1,12 +1,14 @@
 import {
-	type CommonFlags, buildCliCommand, commonParameters,
+	type CommonFlags,
+	buildCliCommand,
+	commonParameters,
 } from './common.ts';
 
 export interface Flags extends CommonFlags { error?: boolean }
 
 export const checkCircular = buildCliCommand<Flags>({
 	loader: () => import('./functions/do-check-circular.ts'),
-	parameters: { flags: {
+	parameters: {flags: {
 		...commonParameters.flags,
 		error: {
 			kind: 'boolean',
@@ -14,6 +16,6 @@ export const checkCircular = buildCliCommand<Flags>({
 			optional: true,
 			withNegated: false,
 		},
-	} },
+	}},
 	docs: { brief: 'Checks for circular dependencies' },
 });

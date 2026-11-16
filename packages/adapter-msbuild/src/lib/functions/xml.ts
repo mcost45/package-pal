@@ -16,7 +16,9 @@ export const parseProject = (input: string | Uint8Array): XML.Node => {
 // Keep editable source text while honoring the encodings supported by Bun's XML parser.
 export const decodeXml = (bytes: Uint8Array): string => {
 	const data = Buffer.from(
-		bytes.buffer, bytes.byteOffset, bytes.byteLength,
+		bytes.buffer,
+		bytes.byteOffset,
+		bytes.byteLength,
 	);
 	if ((data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0x3c && data[1] === 0)) {
 		return new TextDecoder('utf-16le', {
@@ -34,7 +36,9 @@ export const decodeXml = (bytes: Uint8Array): string => {
 	const declaration = declarationEnd < 0
 		? ''
 		: data.toString(
-				'latin1', 0, declarationEnd + 2,
+				'latin1',
+				0,
+				declarationEnd + 2,
 			);
 	const encoding = /^\s*<\?xml\s[^?]*\bencoding\s*=\s*["']([^"']+)/.exec(declaration)?.[1]?.toLowerCase();
 	if (encoding === 'iso-8859-1') return data.toString('latin1');
@@ -83,7 +87,9 @@ export const appendElement = (parent: XML.Node, child: XML.Node): void => {
 	const index
 		= typeof last === 'string' && /^\s+$/.test(last) ? parent.children.length - 1 : parent.children.length;
 	parent.children.splice(
-		index, 0, ...(typeof indent === 'string' ? [indent, child] : [child]),
+		index,
+		0,
+		...(typeof indent === 'string' ? [indent, child] : [child]),
 	);
 };
 

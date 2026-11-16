@@ -1,6 +1,9 @@
 import { readFileSync } from 'fs';
 import {
-	dirname, basename, resolve, extname,
+	dirname,
+	basename,
+	resolve,
+	extname,
 } from 'path';
 import type { PackageData } from '@package-pal/core';
 import { normalisePath } from '@package-pal/util';
@@ -16,7 +19,12 @@ import { collectPropertiesFromDom } from './collect-properties.ts';
 import { findCpmFile } from './find-cpm-file.ts';
 import { resolveMsbuildName } from './resolve-msbuild-name.ts';
 import {
-	attribute, parseProject, elementText, elements, properties, walkElements,
+	attribute,
+	parseProject,
+	elementText,
+	elements,
+	properties,
+	walkElements,
 } from './xml.ts';
 
 const resolveProjectReferenceName = (projectPath: string, pathToName: Map<string, string>): string => {
@@ -42,7 +50,9 @@ export const parseMsbuild = (
 	const normalizedPath = normalisePath(path);
 	const propertyMap = context.projectProperties.get(normalizedPath) ?? new Map<string, MsbuildProperty>();
 	collectPropertiesFromDom(
-		root, normalisePath(path), propertyMap,
+		root,
+		normalisePath(path),
+		propertyMap,
 	);
 	const name = resolveMsbuildName(path, root);
 	const values = properties(root);

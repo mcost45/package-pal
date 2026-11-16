@@ -17,7 +17,11 @@ import { forEach } from './commands/for-each.ts';
 import { list } from './commands/list.ts';
 import { watch } from './commands/watch.ts';
 import {
-	CommandCancelledError, CommandOutput, getErrorExitCode, getExitCode, InvalidArgumentError,
+	CommandCancelledError,
+	CommandOutput,
+	getErrorExitCode,
+	getExitCode,
+	InvalidArgumentError,
 } from './output.ts';
 
 const root = buildRouteMap({
@@ -103,7 +107,9 @@ export const init = async () => {
 		while (args[0] && /^--(?:json|dry-run)(?:=|$)/.test(args[0]))
 			leading.push(assertDefined(args.shift()));
 		if (args[0] && !args[0].startsWith('-')) args.splice(
-			1, 0, ...leading,
+			1,
+			0,
+			...leading,
 		);
 		else
 			for (const flag of leading) {
@@ -117,7 +123,9 @@ export const init = async () => {
 				}
 			}
 		await run(
-			buildApp(determineExitCode), args, {
+			buildApp(determineExitCode),
+			args,
+			{
 				process: output.process,
 				output,
 			},

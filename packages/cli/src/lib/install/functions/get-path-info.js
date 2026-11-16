@@ -1,7 +1,9 @@
 import { readFileSync } from 'fs';
 import { createRequire } from 'module';
 import {
-	dirname, join, resolve,
+	dirname,
+	join,
+	resolve,
 } from 'path';
 import { fileURLToPath } from 'url';
 import packageJson from '../../../../package.json' with { type: 'json' };
@@ -12,7 +14,8 @@ const require = createRequire(import.meta.url);
  * @param {{ platform: typeof process.platform, targetPackage: string }} options
  */
 export const getPathInfo = ({
-	platform, targetPackage,
+	platform,
+	targetPackage,
 }) => {
 	const __dirname = dirname(fileURLToPath(import.meta.url));
 	const binName = Object.keys(packageJson.bin)[0];
@@ -26,7 +29,11 @@ export const getPathInfo = ({
 	}
 
 	const packageRootDir = resolve(
-		__dirname, '..', '..', '..', '..',
+		__dirname,
+		'..',
+		'..',
+		'..',
+		'..',
 	);
 
 	const binExecutableName = platform === 'win32' ? `${binName}.exe` : binName;
@@ -44,7 +51,10 @@ export const getPathInfo = ({
 	let targetVersion = null;
 	try {
 		targetBinPath = require.resolve(join(
-			'@package-pal', targetPackage, 'bin', binExecutableName,
+			'@package-pal',
+			targetPackage,
+			'bin',
+			binExecutableName,
 		));
 
 		if (targetBinPath) {

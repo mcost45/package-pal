@@ -1,16 +1,22 @@
 import {
-	realpathSync, existsSync,
+	realpathSync,
+	existsSync,
 } from 'fs';
 import {
-	dirname, resolve, extname, isAbsolute,
+	dirname,
+	resolve,
+	extname,
+	isAbsolute,
 } from 'path';
 import type { Logger } from '@package-pal/core';
 import {
-	normalisePath, formatUnknownError,
+	normalisePath,
+	formatUnknownError,
 } from '@package-pal/util';
 import { XML } from 'bun';
 import {
-	attribute, walkElements,
+	attribute,
+	walkElements,
 } from './xml.ts';
 
 const canOpenFile = (filePath: string): boolean => {
@@ -75,8 +81,7 @@ const findSlnxProjects = (root: XML.Node, slnDir: string): string[] => {
 	return paths;
 };
 
-export const parseSln = async (solutionPaths: string[],
-	logger?: Logger): Promise<string[]> => {
+export const parseSln = async (solutionPaths: string[], logger?: Logger): Promise<string[]> => {
 	const projectPaths = new Set<string>();
 	const lowercaseSeen = new Set<string>();
 

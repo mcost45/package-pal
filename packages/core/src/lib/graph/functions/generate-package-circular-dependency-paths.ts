@@ -27,14 +27,12 @@ const findStronglyConnectedComponents = (graph: PackageGraph) => {
 		for (const neighbor of neighbors) {
 			if (!indices.has(neighbor)) {
 				strongConnect(neighbor);
-				lowlinks.set(node,
-					Math.min(assertDefined(lowlinks.get(node)), assertDefined(lowlinks.get(neighbor))));
+				lowlinks.set(node, Math.min(assertDefined(lowlinks.get(node)), assertDefined(lowlinks.get(neighbor))));
 				continue;
 			}
 
 			if (onStack.has(neighbor)) {
-				lowlinks.set(node,
-					Math.min(assertDefined(lowlinks.get(node)), assertDefined(indices.get(neighbor))));
+				lowlinks.set(node, Math.min(assertDefined(lowlinks.get(node)), assertDefined(indices.get(neighbor))));
 			}
 		}
 
@@ -94,8 +92,7 @@ export const generatePackageCircularDependencyPaths = (
 				return `\t${(index + 1).toString()}. ` + cycle.map(name => `'${name}'`).join(' → ');
 			})
 			.join('\n');
-		logger.warn(styleText('yellow',
-			`${sampleCycles.length.toString()} cyclic paths found:\n${sampleCycleContents}`));
+		logger.warn(styleText('yellow', `${sampleCycles.length.toString()} cyclic paths found:\n${sampleCycleContents}`));
 	} else {
 		logger.debug(styleText('dim', `No cyclic paths found.`));
 	}

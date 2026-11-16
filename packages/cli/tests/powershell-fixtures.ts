@@ -1,9 +1,11 @@
 import {
-	expect, test,
+	expect,
+	test,
 } from 'bun:test';
 import { integrationTestTimeoutMs } from './process.ts';
 import {
-	createShellFixture, shellEnvironment,
+	createShellFixture,
+	shellEnvironment,
 } from './shell-fixtures.ts';
 
 export const registerPowerShellTests = (shell: 'pwsh' | 'powershell') => {
@@ -20,13 +22,14 @@ export const registerPowerShellTests = (shell: 'pwsh' | 'powershell') => {
 		['Write-Output \'Line 1\'\n  Write-Output \'Line 2\'', 'Line 1\n'],
 		['-NoProfile -ExecutionPolicy Bypass Write-Output \'Line 1\'\n  Write-Output \'Line 2\'', 'Line 1\n'],
 	])(
-		`Executes %s through ${shell} without changing its meaning`, async (command, expected) => {
+		`Executes %s through ${shell} without changing its meaning`,
+		async (command, expected) => {
 			if (!path) throw new Error('Expected PowerShell');
-			const result = await runCommand(command.startsWith('-NoProfile') ? command : '-NoProfile ' + command,
-				shellEnvironment(shell, path));
+			const result = await runCommand(command.startsWith('-NoProfile') ? command : '-NoProfile ' + command, shellEnvironment(shell, path));
 			expect(result.code, result.stderr).toBe(0);
 			expect(result.stdout.replaceAll('\r\n', '\n')).toContain(expected);
 			if (command.includes('Line 2')) expect(result.stdout).toContain('Line 2');
-		}, integrationTestTimeoutMs,
+		},
+		integrationTestTimeoutMs,
 	);
 };

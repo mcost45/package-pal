@@ -24,7 +24,9 @@ export const loadPackages = async (
 	const seenByName = new Map<string, string>();
 
 	for await (const packageData of adapter.scanPackages(
-		Array.from(new Set(resolvedPatterns)), logger, rootDir,
+		Array.from(new Set(resolvedPatterns)),
+		logger,
+		rootDir,
 	)) {
 		const normalizedPath = normalisePath(packageData.path);
 		const existingPath = seenByName.get(packageData.name);

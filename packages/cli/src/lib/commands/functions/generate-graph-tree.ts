@@ -45,7 +45,11 @@ export function generateGraphTree({
 	const globalVisited = new Set<string>();
 
 	const printNode = ({
-		name, prefix, isLast, seenInPath, isRoot,
+		name,
+		prefix,
+		isLast,
+		seenInPath,
+		isRoot,
 	}: TreeFrame) => {
 		const node = graph.get(name);
 		const version = node?.packageData.version;

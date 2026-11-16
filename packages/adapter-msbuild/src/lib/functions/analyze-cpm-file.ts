@@ -1,6 +1,9 @@
 import type { XML } from 'bun';
 import {
-	attribute, elementText, properties, walkElements,
+	attribute,
+	elementText,
+	properties,
+	walkElements,
 } from './xml.ts';
 
 export interface CpmStatus {

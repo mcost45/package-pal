@@ -5,7 +5,9 @@ import { loadWorkspace } from './load-workspace.ts';
 
 export default async function (this: CliContext, flags: Flags) {
 	const {
-		config, packageGraphs, packageOrder,
+		config,
+		packageGraphs,
+		packageOrder,
 	} = await loadWorkspace(flags);
 	const circularDependencyPaths = getPackageCircularDependencyPaths({
 		config,
