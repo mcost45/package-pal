@@ -156,6 +156,25 @@ test('Allows a successful edit after a previous edit of the same project failed'
 	expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('2.0.0');
 });
 
+test('Repeating a reference edit reports the persisted version as unchanged', async () => {
+	await Bun.write(join(root, 'Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="Lib" Version="[1.0.0]"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'Library.csproj'), '<Project><ItemGroup><PackageReference Include="Lib"/></ItemGroup></Project>');
+	const pkg = await scanProject(adapter, root);
+	expect(await adapter.bumpDependencyVersion(
+		pkg,
+		'Lib',
+		'2.0.0',
+		true,
+	)).toBe(true);
+	expect(await adapter.bumpDependencyVersion(
+		pkg,
+		'Lib',
+		'2.0.0',
+		true,
+	)).toBe(false);
+	expect(await Bun.file(join(root, 'Directory.Packages.props')).text()).toContain('Version="[2.0.0]"');
+});
+
 test('Discovers versions for multiple centrally managed projects', async () => {
 	await Bun.write(join(root, 'Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="First" Version="1.2.3"/><PackageVersion Include="Second" Version="4.5.6"/></ItemGroup></Project>');
 	await Bun.write(join(root, 'First.csproj'), '<Project/>');

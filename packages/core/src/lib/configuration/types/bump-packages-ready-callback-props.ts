@@ -1,14 +1,9 @@
 import type { BumpPackage } from './bump-package-callback-props.ts';
 
+/** Ready hooks run after all bump groups finish. Package-specific `PP_*` variables are only set for package hooks. */
 export interface BumpPackagesReadyCallbackProps {
-	/**
-	 * All packages whose own version was bumped, keyed by package name.
-	 *
-	 * Shell commands returned by bump ready hooks do not receive package-specific `PP_*` environment variables.
-	 */
+	/** Completed bumps by package name. */
 	totalBumps: Map<string, BumpPackage>;
-	/**
-	 * Bumped package order grouped by packages that were bumped in the same topological phase.
-	 */
+	/** Package names grouped by execution order. */
 	totalBumpOrder: string[][];
 }

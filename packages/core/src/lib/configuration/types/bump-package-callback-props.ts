@@ -32,12 +32,8 @@ export interface BumpPackage {
 }
 
 export interface BumpPackageCallbackProps extends BumpPackage {
-	/**
-	 * All packages whose own version was bumped, keyed by package name.
-	 */
+	/** Planned bumps by package name, including groups still awaiting writes. */
 	totalBumps: Map<string, BumpPackage>;
-	/**
-	 * Bumped package order grouped by packages that were bumped in the same topological phase.
-	 */
+	/** Package names grouped by planned execution order. */
 	totalBumpOrder: string[][];
 }

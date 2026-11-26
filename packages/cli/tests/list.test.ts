@@ -50,6 +50,31 @@ const diamond = async (root: string, deep = false) => {
 	);
 };
 
+test.concurrent.each([
+	{
+		config: {},
+		names: ['Example', 'Lib'],
+	},
+	{
+		config: { packages: 'packages/*' },
+		names: ['Lib'],
+	},
+])('Honors MSBuild scan scope for $config', ({
+	config,
+	names,
+}) => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default ' + JSON.stringify({
+		adapter: 'msbuild',
+		...config,
+	}));
+	await Bun.write(join(root, 'packages/lib/Lib.csproj'), '<Project/>');
+	await Bun.write(join(root, 'examples/Example.csproj'), '<Project/>');
+	const result = await runCli(root, ['list', '--json']);
+	expect(result.code, result.stderr).toBe(0);
+	const { data } = JSON.parse(result.stdout) as { data: { packages: { name: string }[] } };
+	expect(data.packages.map(pkg => pkg.name)).toEqual([...names]);
+}));
+
 test.concurrent(
 	'Lists dependencies as a tree through the CLI',
 	() => withFixture(async (root) => {

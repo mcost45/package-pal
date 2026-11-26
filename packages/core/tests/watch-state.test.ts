@@ -101,20 +101,25 @@ interface WatchFixture {
 	subscription: NonNullable<ReturnType<typeof subscriptions.get>>;
 }
 
-const withWatch = async (hooks: Partial<WatchConfig['hooks']>, run: (fixture: WatchFixture) => Promise<void>) => {
+const withWatchWorkspace = async (run: (root: string) => Promise<void>) => {
 	const root = nativeFs.mkdtempSync(join(import.meta.dirname, 'temp-watch-'));
-	const removeRoot = () => {
-		if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep))
-			throw new Error('Unexpected fixture path');
+	if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep))
+		throw new Error('Unexpected fixture path');
+	try {
+		await Bun.write(join(root, 'pkg/package.json'), '{"name":"pkg"}');
+		await Bun.write(join(root, 'ppal.config.ts'), 'export default { logLevel: "silent" };');
+		await run(root);
+	} finally {
 		nativeFs.rmSync(root, {
 			recursive: true,
 			force: true,
 		});
-	};
+	}
+};
+
+const withWatch = async (hooks: Partial<WatchConfig['hooks']>, run: (fixture: WatchFixture) => Promise<void>) => withWatchWorkspace(async (root) => {
 	const directory = join(root, 'pkg');
-	await Bun.write(join(directory, 'package.json'), '{"name":"pkg"}');
 	const configPath = join(root, 'ppal.config.ts');
-	await Bun.write(configPath, 'export default { logLevel: "silent" };');
 	const { config: defaults } = await readPackagePalConfig({ overrideConfigPath: configPath });
 	const errors: unknown[] = [];
 	const config = {
@@ -171,9 +176,8 @@ const withWatch = async (hooks: Partial<WatchConfig['hooks']>, run: (fixture: Wa
 		await subscription.closed;
 		controlledDirectories.delete(key(directory));
 		subscriptions.delete(key(directory));
-		removeRoot();
 	}
-};
+});
 afterAll(async () => {
 	await mock.module('fs', () => nativeFs);
 	await mock.module('fs/promises', () => nativePromises);
@@ -265,32 +269,11 @@ test.concurrent('Closing during filtering prevents package processing', async ()
 	});
 });
 
-test.concurrent.each([
-	{
-		hook: 'onInit',
-		command: false,
-	},
-	{
-		hook: 'onInit',
-		command: true,
-	},
-	{
-		hook: 'onBeforePackagesReady',
-		command: false,
-	},
-	{
-		hook: 'onBeforePackagesReady',
-		command: true,
-	},
-])('Initialization failure is observable without declaring readiness (hook=$hook, command=$command)', async ({
-	hook,
-	command,
-}) => {
+test.concurrent.each(['onInit', 'onBeforePackagesReady'] as const)('A thrown %s hook fails watch initialization without declaring readiness', async (hook) => {
 	const failure = new Error('initialization failed');
 	let becameReady = false;
 	await withWatch({
 		[hook]: () => {
-			if (command) return 'exit 7';
 			throw failure;
 		},
 		onPackagesReady: () => {
@@ -298,18 +281,69 @@ test.concurrent.each([
 		},
 	}, async ({ handle }) => {
 		const readiness: unknown = await handle.ready.catch((error: unknown) => error);
-		if (command) {
-			expect(readiness).toMatchObject({
-				message: hook === 'onInit' ? 'Watch initialization failed.' : 'Watch hook \'before packages ready\' failed.',
-				exitCode: 7,
-			});
-		} else expect(readiness).toBe(failure);
+		expect(readiness).toBe(failure);
 		const closure: unknown = await handle.closed.catch((error: unknown) => error);
 		expect(closure).toBe(readiness);
 		expect(handle.phase).toBe(WatchPhase.Failed);
 		expect(becameReady).toBe(false);
 	});
 });
+
+const commandTimeoutMs = 10000;
+test.concurrent.each([
+	{
+		hook: 'onInit',
+		message: 'Watch initialization failed.',
+	},
+	{
+		hook: 'onBeforePackagesReady',
+		message: 'Watch hook \'before packages ready\' failed.',
+	},
+])('A failed $hook command fails watch initialization without declaring readiness', ({
+	hook,
+	message,
+}) => withWatchWorkspace(async (root) => {
+	const windows = process.platform === 'win32';
+	const child = Bun.spawn([
+		process.execPath,
+		...(windows ? ['--no-orphans'] : []),
+		join(import.meta.dirname, 'watch-initialization-fixture.ts'),
+		hook,
+	], {
+		cwd: root,
+		// Keep shell selection and user profiles out of the test runner's environment.
+		env: {
+			...process.env,
+			BASH_VERSION: undefined,
+			ZSH_VERSION: undefined,
+			FISH_VERSION: undefined,
+			MSYSTEM: undefined,
+			MINGW_PREFIX: undefined,
+			...(windows ? { PATH: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32') } : { SHELL: '/bin/sh' }),
+		},
+		stdout: 'pipe',
+		stderr: 'pipe',
+		windowsHide: true,
+		timeout: commandTimeoutMs,
+	});
+	const [
+		code,
+		stdout,
+		stderr,
+	] = await Promise.all([
+		child.exited,
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+	]);
+	expect(code, stderr || stdout).toBe(0);
+	expect(JSON.parse(stdout)).toEqual({
+		message,
+		exitCode: 7,
+		phase: WatchPhase.Failed,
+		sameFailure: true,
+		becameReady: false,
+	});
+}), commandTimeoutMs + 5000);
 
 test.concurrent('Filesystem watcher errors close the lifecycle and remain observable', () => withWatch({}, async ({
 	handle,

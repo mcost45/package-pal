@@ -3,23 +3,17 @@
 PackagePal manages dependency graphs, version bumps, and commands across
 package.json and MSBuild workspaces.
 
-Install dependencies:
+Install dependencies and run the CLI from source.
 
 ```bash
 bun install
-```
-
-Run the CLI from source. Use `--help` for commands and options:
-
-```bash
-bun run packages/cli/src/index.ts list
 bun run packages/cli/src/index.ts --help
+bun run packages/cli/src/index.ts list
 ```
 
-Use `--dry-run` with `bump` or `for-each` to preview the work. Add `--json` for
-structured output:
+Preview a version bump or build. Add `--json` for structured output.
 
 ```sh
-ppal bump lib major --dry-run
-ppal for-each --dry-run "bun run build"
+bun run packages/cli/src/index.ts bump @package-pal/util major --dry-run
+bun run packages/cli/src/index.ts for-each --dry-run "bun run build"
 ```

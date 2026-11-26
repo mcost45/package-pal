@@ -10,7 +10,6 @@ import {
 	join,
 	resolve,
 } from 'path';
-import { pipeline } from 'stream/promises';
 import { x } from 'tar';
 import packageJson from '../../../../package.json' with { type: 'json' };
 import { removeStagingDirectory } from './remove-staging-directory.js';
@@ -64,17 +63,12 @@ const downloadAndExtract = async (
 				response.resume();
 				throw new Error(`Failed to download binary: ${String(response.statusCode)}`);
 			}
-			await pipeline(
-				response,
-				x({
-					cwd: directory,
-					strip: 2,
-					filter: (path, entry) => path === `package/bin/${binExecutableName}`
-						&& 'type' in entry
-						&& entry.type === 'File',
-				}),
-				{ signal: controller.signal },
-			);
+			await x({
+				input: response,
+				cwd: directory,
+				strip: 2,
+				filter: (path, entry) => path === `package/bin/${binExecutableName}` && entry.type === 'File',
+			});
 			return;
 		}
 	} finally {

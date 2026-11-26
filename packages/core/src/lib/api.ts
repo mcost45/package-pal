@@ -36,12 +36,10 @@ export const readPackagePalConfig = (options?: GetConfigOptions): Promise<Activa
  */
 export const readPackageData = async (options: GetPackageDataOptions): Promise<PackageData[]> => {
 	checkBun();
-	const packagePatterns = Array.isArray(options.config.packages)
-		? options.config.packages
-		: [options.config.packages];
+	const patterns = options.config.packages ?? options.adapter.defaultPatterns;
 	return loadPackages(
 		options.rootDir,
-		packagePatterns,
+		Array.isArray(patterns) ? patterns : [patterns],
 		options.adapter,
 		options.config.logger,
 	);
@@ -69,9 +67,7 @@ export const getPackageOrder = (options: GetPackageOrderOptions): PackageOrder =
 	);
 };
 
-/**
- * Detects circular dependencies between packages and computes paths representing each cycle.
- */
+/** Returns one representative cycle per cyclic strongly connected component. */
 export const getPackageCircularDependencyPaths = (options: GetPackageCircularDependencyPathsOptions): string[][] => {
 	checkBun();
 	return generatePackageCircularDependencyPaths(
@@ -82,9 +78,7 @@ export const getPackageCircularDependencyPaths = (options: GetPackageCircularDep
 };
 
 /**
- * Bumps the source package version and updates any dependents if the new version
- * is no longer semver-compatible, preserving original version prefixes (e.g., `^`, `~`).
- * Does not publish.
+ * Bumps a package version and updates dependent references according to the adapter and bump options.
  * Returns the packages whose own versions or dependency references changed.
  */
 export const bumpPackageVersion = (options: BumpPackageVersionOptions): Promise<PackageData[]> => {
@@ -109,6 +103,7 @@ export const watchPackages = (options: WatchPackagesOptions): WatchHandle => {
 		options.config.watch,
 		options.rootDir,
 		options.config.logger,
+		options.packageOrder,
 	);
 };
 

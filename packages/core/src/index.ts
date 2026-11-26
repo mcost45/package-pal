@@ -27,7 +27,10 @@ export * from './lib/package/types/package-adapter.ts';
 export * from './lib/package/types/package-file-editor.ts';
 export * from './lib/package/types/bump-execution-error.ts';
 export { scanPackagePaths } from './lib/package/functions/scan-package-paths.ts';
-export { getBumpedVersion } from './lib/package/functions/get-bumped-version.ts';
+export {
+	defaultPackageVersion,
+	getBumpedVersion,
+} from './lib/package/functions/get-bumped-version.ts';
 export { dfsTraverseGraph } from './lib/graph/functions/dfs-traverse-graph.ts';
 export { getPackageExecutionGroups } from './lib/graph/functions/get-package-execution-groups.ts';
 export { SubprocessError } from './lib/process/types/subprocess-error.ts';

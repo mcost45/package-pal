@@ -1,4 +1,7 @@
-import { mkdir } from 'fs/promises';
+import {
+	mkdir,
+	rename,
+} from 'fs/promises';
 import { join } from 'path';
 import {
 	afterAll,
@@ -8,6 +11,7 @@ import {
 	test,
 } from 'bun:test';
 import {
+	bunCommand,
 	createWorkspace,
 	removeWorkspace,
 	runCli,
@@ -125,6 +129,50 @@ export default {
 		}),
 		integrationTestTimeoutMs,
 	);
+
+	test.concurrent('Keeps a ready worker alive and reruns a completed dependent on later edits', () => withWorkspace(async (root) => {
+		await writePackage(root, 'Lib');
+		await writePackage(
+			root,
+			'App',
+			'1.0.0',
+			{ Lib: '*' },
+		);
+		const worker = join(root, 'worker.ts');
+		await Bun.write(worker, 'console.log("WORKER_STARTED", process.pid); setInterval(() => {}, 60000);');
+		await Bun.write(join(root, 'ppal.config.ts'), `export default {
+			packages: '*', logLevel: 'silent',
+			watch: { debounceMs: 20, subprocess: { partialProcessing: true, matchLongRunningOutputAsReady: 'WORKER_STARTED' }, hooks: {
+				onProcessPackage: ({name, totalChanges}) => {
+					if (name === 'Lib') return ${JSON.stringify(bunCommand(worker))};
+					console.log('BUILT', [...totalChanges.values()].flat().join(','));
+				},
+				onPackagesReady: ({totalChanges}) => console.log('READY', [...totalChanges.values()].flat().join(',')),
+			} },
+		};`);
+		const cli = startCli(root, ['watch']);
+		try {
+			await cli.waitFor(/READY *\r?\n/);
+			const edit = async (file: string) => {
+				const staged = join(root, file);
+				await Bun.write(staged, file);
+				await rename(staged, join(
+					root,
+					'Lib',
+					file,
+				));
+				await cli.waitFor(new RegExp('READY [^\\n]*' + RegExp.escape(file) + '\\r?\\n'));
+			};
+			await edit('first.ts');
+			const workers = cli.output.match(/WORKER_STARTED \d+/g);
+			expect(workers).toHaveLength(1);
+			await edit('second.ts');
+			expect(cli.output).toMatch(/BUILT [^\n]*second\.ts/);
+			expect(cli.output.match(/WORKER_STARTED \d+/g)).toEqual(workers);
+		} finally {
+			await cli.stop();
+		}
+	}), integrationTestTimeoutMs);
 
 	test.concurrent.each([1, undefined])(
 		'Waits for dependencies below a cycle before processing dependents with concurrency=%s',

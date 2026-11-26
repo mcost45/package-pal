@@ -42,10 +42,14 @@ export abstract class PackageAdapter {
 	abstract scanPackages(patterns: string[], logger: Logger, cwd?: string): AsyncIterable<PackageData>;
 
 	/**
-	 * Validates planned own-version updates before any version or dependency edits.
+	 * Validates own versions and per-consumer dependency updates before writing.
 	 * Adapters with shared version storage can reject conflicting targets here.
 	 */
-	validateBumpPlan(_bumps: readonly BumpPackage[], _packages: readonly PackageData[]): void {
+	validateBumpPlan(
+		_bumps: readonly BumpPackage[],
+		_packages: readonly PackageData[],
+		_references?: ReadonlyMap<string, ReadonlyMap<string, string>>,
+	): void | Promise<void> {
 		// Independently stored package versions have no shared-target constraints.
 	}
 

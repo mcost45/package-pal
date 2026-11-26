@@ -16,7 +16,6 @@ import { searchConfigPath } from './search-config-path.ts';
 
 const createDefaultConfig = (): ActivatedConfig => ({
 	adapter: 'auto',
-	packages: 'packages/*',
 	version: {
 		preId: '',
 		exact: false,

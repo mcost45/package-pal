@@ -2,6 +2,7 @@ import {
 	appendElement,
 	attribute,
 	editXml,
+	elementText,
 	elements,
 	propertyGroups,
 } from './xml.ts';
@@ -15,7 +16,8 @@ export const updateMsbuildProperty = (
 	const matching = groups.flatMap(elements).filter(node => node.name.toLowerCase() === propertyName.toLowerCase()
 		&& attribute(node, 'Condition') === undefined);
 	if (matching.length) {
-		for (const node of matching) node.children = [newValue];
+		if (matching.every(node => (elementText(node) ?? '') === newValue)) return false;
+		for (const node of matching) node.children = newValue ? [newValue] : [];
 	} else {
 		let group = groups[0];
 		if (!group) {

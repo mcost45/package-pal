@@ -25,6 +25,7 @@ const nonEmptyPatterns = (text: string | string[] | null): string[] => (
 
 /** Readiness is a barrier; the session retains ownership of the process after it becomes ready. */
 export const runWatchProcess = async (
+	packageName: string,
 	options: Parameters<typeof runSubprocess>[0],
 	session: WatchSession,
 	readyText: string | string[] | null,
@@ -71,8 +72,10 @@ export const runWatchProcess = async (
 		}
 		if (state.phase === WorkerPhase.Recovering || state.phase === WorkerPhase.Failed) return;
 		if (state.exit) state.phase = WorkerPhase.Completed;
-		else if ([...matchers.values()].some(matcher => matcher.ready.matched() !== undefined))
+		else if ([...matchers.values()].some(matcher => matcher.ready.matched() !== undefined)) {
 			state.phase = WorkerPhase.Ready;
+			session.liveWorkers.add(packageName);
+		}
 		if (state.phase === WorkerPhase.Ready || state.phase === WorkerPhase.Completed) barrier.resolve();
 	};
 	signal.addEventListener(
@@ -129,6 +132,7 @@ export const runWatchProcess = async (
 			settle();
 		},
 	}).then((result) => {
+		session.liveWorkers.delete(packageName);
 		state.exit = result;
 		settle();
 	}, fail);

@@ -59,8 +59,7 @@ test.each([
 	await writeProject('<Project>' + content + '</Project>');
 	const pkg = await scanProject(adapter, root);
 	await adapter.bumpOwnVersion(pkg, version);
-	if (!content.includes('Condition'))
-		expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('1.1.0');
+	expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('1.1.0');
 	expect(await readProject()).toContain('<Version>1.1.0</Version>');
 	if (content.includes('net8.0'))
 		expect(await readProject()).toContain('<TargetFramework>net8.0</TargetFramework>');
@@ -94,7 +93,10 @@ test.each([[
 	suffix,
 ) => {
 	await writeProject('<Project><PropertyGroup><VersionPrefix>1.0.0</VersionPrefix><VersionSuffix>alpha</VersionSuffix></PropertyGroup></Project>');
-	await adapter.bumpOwnVersion(await scanProject(adapter, root), version);
+	const pkg = await scanProject(adapter, root);
+	expect(pkg.version).toBe('1.0.0-alpha');
+	await adapter.bumpOwnVersion(pkg, version);
+	expect((await scanProject(adapter, root)).version).toBe(version);
 	expect(XML.parse(await readProject())).toMatchObject({Project: {PropertyGroup: {
 		VersionPrefix: prefix,
 		VersionSuffix: suffix,

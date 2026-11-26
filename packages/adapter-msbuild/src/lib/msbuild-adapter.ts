@@ -7,33 +7,40 @@ import type {
 	PackageFileEditor,
 } from '@package-pal/core';
 import {
+	defaultPackageVersion,
 	PackageAdapter,
 	scanPackagePaths,
 } from '@package-pal/core';
 import {
+	assertDefined,
 	normalisePath,
 	runAsync,
 	KeyedTaskQueue,
 } from '@package-pal/util';
-import type { XML } from 'bun';
-import { analyzeCpmFile } from './functions/analyze-cpm-file.ts';
-import { bumpMsbuildReferenceVersion } from './functions/bump-msbuild-reference-version.ts';
-import { bumpMsbuildVersion } from './functions/bump-msbuild-version.ts';
+import {
+	bumpMsbuildReferenceVersion,
+	getUpdatedReferenceVersion,
+} from './functions/bump-msbuild-reference-version.ts';
+import { collectPropertiesFromDom } from './functions/collect-properties.ts';
 import { findCpmFile } from './functions/find-cpm-file.ts';
 import { findAndParsePropertyFilesUpward } from './functions/find-property-files.ts';
-import { parseMsbuild } from './functions/parse-msbuild.ts';
+import {
+	centralVersionInfo,
+	parseMsbuild,
+	readReferences,
+	referenceSources,
+} from './functions/parse-msbuild.ts';
 import { parseSln } from './functions/parse-sln.ts';
 import { processAndYieldProjects } from './functions/process-and-yield-projects.ts';
 import { updateMsbuildProperty } from './functions/update-msbuild-property.ts';
 import {
-	attribute,
 	parseProject,
 	decodeXml,
-	elementText,
-	elements,
-	walkElements,
 } from './functions/xml.ts';
 import {
+	type MsbuildMetadata,
+	type MsbuildProperty,
+	type PackageVersionSource,
 	getMsbuildMetadata,
 	MsbuildScanContext,
 } from './types/msbuild-scan-context.ts';
@@ -41,18 +48,35 @@ import { PackageVersionSourceType } from './types/package-version-source-type.ts
 
 const propertyDiscoveryConcurrency = 16;
 
-const extractReferenceVersion = (root: XML.Node, packageName: string): string | undefined => {
-	for (const node of walkElements(root)) {
-		if (!['packagereference', 'packageversion'].includes(node.name.toLowerCase())) continue;
-		if (attribute(node, 'Include') === packageName || attribute(node, 'Update') === packageName) {
-			return (
-				attribute(node, 'Version')
-				?? elementText(elements(node).find(child => child.name.toLowerCase() === 'version'))
-			);
-		}
-	}
-	return undefined;
+interface VersionEdit {
+	source: PackageVersionSource;
+	value: string;
+}
+
+const ownVersionEdits = (metadata: MsbuildMetadata, version: string): VersionEdit[] => {
+	const suffix = metadata.versionSuffix;
+	if (!suffix) return [{
+		source: metadata.versionSource,
+		value: version,
+	}];
+	const dash = version.indexOf('-');
+	return [
+		{
+			source: metadata.versionSource,
+			value: dash < 0 ? version : version.slice(0, dash),
+		},
+		{
+			source: suffix,
+			value: dash < 0 ? '' : version.slice(dash + 1),
+		},
+	];
 };
+
+const storageKey = (source: PackageVersionSource) => JSON.stringify([
+	source.type,
+	normalisePath(resolve(source.filePath)),
+	source.name.toLowerCase(),
+]);
 
 export class MsbuildAdapter extends PackageAdapter {
 	readonly name = 'msbuild' as const;
@@ -64,7 +88,6 @@ export class MsbuildAdapter extends PackageAdapter {
 	];
 
 	private readonly fileMutexes = new KeyedTaskQueue<string>();
-	private readonly dependencyVersionChanges = new Map<string, Map<string, string>>();
 
 	override createPreview(editor: PackageFileEditor): MsbuildAdapter {
 		return new MsbuildAdapter(editor);
@@ -190,213 +213,227 @@ export class MsbuildAdapter extends PackageAdapter {
 		}
 	}
 
-	override validateBumpPlan(bumps: readonly BumpPackage[], packages: readonly PackageData[]): void {
-		this.dependencyVersionChanges.clear();
-		const byPath = new Map(packages.map(data => [normalisePath(data.path), data]));
-		const plannedPaths = new Set(bumps.map(bump => normalisePath(bump.path)));
-		const targets = new Map<string, BumpPackage>();
-		for (const bump of bumps) {
-			const data = byPath.get(normalisePath(bump.path));
-			const property = data ? getMsbuildMetadata(data)?.versionSource : undefined;
-			if (property?.type === PackageVersionSourceType.Unresolved)
-				throw new Error(`Cannot resolve version expression '${property.expression}' in '${bump.path}'.`);
-			if (property?.type !== PackageVersionSourceType.Property) continue;
-			const key = JSON.stringify([normalisePath(resolve(property.filePath)), property.name.toLowerCase()]);
-			const previous = targets.get(key);
-			if (previous && previous.version !== bump.version) {
-				throw new Error(`Cannot bump '${previous.name}' to ${previous.version} and '${bump.name}' to ${bump.version}: both use MSBuild property '${property.name}' in '${property.filePath}'. Use the same target version or separate version properties.`);
-			}
-			targets.set(key, bump);
-		}
+	private async metadataFor(data: PackageData): Promise<MsbuildMetadata> {
+		const existing = getMsbuildMetadata(data);
+		if (existing?.references instanceof Map) return existing;
+		const context = new MsbuildScanContext();
+		const properties = new Map<string, MsbuildProperty>();
+		context.projectProperties.set(normalisePath(data.path), properties);
+		await findAndParsePropertyFilesUpward(
+			data.path,
+			properties,
+			context.directoryFiles,
+			context.propertyFiles,
+		);
+		const raw = await this.editor.read(data.path, decodeXml);
+		const parsed = parseMsbuild(
+			data.path,
+			raw,
+			parseProject(raw),
+			context,
+		);
+		const metadata = assertDefined(getMsbuildMetadata(parsed));
+		data.adapterData = metadata;
+		return metadata;
+	}
+
+	override async validateBumpPlan(
+		bumps: readonly BumpPackage[],
+		packages: readonly PackageData[],
+		references: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(),
+	): Promise<void> {
+		const planned = new Map(bumps.map(bump => [bump.name, bump.version]));
+		const targets = new Map<string, {
+			owner: string;
+			value: string;
+		}>();
+		const uses: {
+			owner: string;
+			edit: VersionEdit;
+		}[] = [];
+		const record = (owner: string, edit: VersionEdit, writing: boolean) => {
+			const {
+				source,
+				value,
+			} = edit;
+			if (source.type === PackageVersionSourceType.Unresolved) return;
+			const key = storageKey(source);
+			uses.push({
+				owner,
+				edit,
+			});
+			if (writing) targets.set(key, {
+				owner,
+				value,
+			});
+		};
 		for (const data of packages) {
-			if (plannedPaths.has(normalisePath(data.path))) continue;
-			const property = getMsbuildMetadata(data)?.versionSource;
-			if (property?.type !== PackageVersionSourceType.Property) continue;
-			const key = JSON.stringify([normalisePath(resolve(property.filePath)), property.name.toLowerCase()]);
-			const target = targets.get(key);
-			if (target && data.version !== target.version) {
-				throw new Error(`Cannot bump '${target.name}' to ${target.version}: MSBuild property '${property.name}' in '${property.filePath}' also controls '${data.name}', which is outside the bump plan. Include all affected packages in a compatible cascade or use separate version properties.`);
+			const metadata = await this.metadataFor(data);
+			const version = planned.get(data.name);
+			for (const edit of ownVersionEdits(metadata, version ?? data.version ?? defaultPackageVersion)) {
+				if (version && edit.source.type === PackageVersionSourceType.Unresolved)
+					throw new Error(`Cannot resolve version expression '${edit.source.value}' in '${data.path}'.`);
+				record(
+					data.name,
+					edit,
+					version !== undefined,
+				);
 			}
+			for (const [name, sources] of metadata.references) {
+				const next = references.get(data.name)?.get(name);
+				for (const source of sources) {
+					// Literal reference declarations are package-specific. Only properties can alias other names.
+					if (source.type !== PackageVersionSourceType.Property) continue;
+					record(
+						`${data.name}'s reference to ${name}`,
+						{
+							source,
+							value: next ?? source.value,
+						},
+						next !== undefined,
+					);
+				}
+			}
+		}
+		for (const {
+			owner,
+			edit: {
+				source,
+				value,
+			},
+		} of uses) {
+			const target = targets.get(storageKey(source));
+			if (target && target.value !== value)
+				throw new Error(`Cannot bump '${target.owner}' to '${target.value}': MSBuild property '${source.name}' in '${source.filePath}' also controls '${owner}', which requires '${value}'.`);
 		}
 	}
 
-	async bumpOwnVersion(
-		packageData: PackageData,
-		newVersion: string,
-		logger?: Logger,
-	): Promise<void> {
-		let metadata = getMsbuildMetadata(packageData);
-		if (!metadata) {
-			const context = new MsbuildScanContext();
-			const properties = new Map<
-				string,
-				{
-					value: string;
-					filePath: string;
-				}
-			>();
-			context.projectProperties.set(normalisePath(packageData.path), properties);
-			await findAndParsePropertyFilesUpward(
-				packageData.path,
-				properties,
-				context.directoryFiles,
-				context.propertyFiles,
-			);
-			const raw = await this.editor.read(packageData.path, decodeXml);
-			const parsed = parseMsbuild(
-				packageData.path,
-				raw,
-				parseProject(raw),
-				context,
-			);
-			metadata = getMsbuildMetadata(parsed);
-			packageData.adapterData = metadata;
-		}
-		const property = metadata?.versionSource;
-		if (property?.type === PackageVersionSourceType.Unresolved)
-			throw new Error(`Cannot resolve version expression '${property.expression}'.`);
-
-		if (
-			!property
-			|| property.type === PackageVersionSourceType.Inline
-			|| property.type === PackageVersionSourceType.Default
-		) {
-			return this.runLocked(packageData.path, async () => {
-				const raw = await this.editor.read(packageData.path, decodeXml);
-				const updatedRaw = bumpMsbuildVersion(raw, newVersion);
-				logger?.info(`Updating '${packageData.name}' project version: ${packageData.version ?? ''} → ${newVersion}.`);
-				await this.editor.write(packageData.path, updatedRaw);
-				packageData.rawContent = updatedRaw;
-				packageData.version = newVersion;
-			});
-		}
-
-		return this.runLocked(property.filePath, async () => {
-			const raw = await this.editor.read(property.filePath, decodeXml);
-
-			switch (property.type) {
-				case PackageVersionSourceType.Property:
-					const updatedRaw = updateMsbuildProperty(
-						raw,
-						property.name,
-						newVersion,
-					);
-					logger?.info(`Updating '${property.filePath}' MSBuild property '${property.name}': ${packageData.version ?? ''} → ${newVersion}.`);
-					await this.editor.write(property.filePath, updatedRaw);
-
-					const mapped = metadata?.properties.get(property.name.toLowerCase());
-					if (mapped) mapped.value = newVersion;
-					packageData.version = newVersion;
-					return;
-
-				case PackageVersionSourceType.CpmLiteral:
-					const result = bumpMsbuildReferenceVersion(
-						raw,
-						property.name,
-						newVersion,
-						true,
-						logger,
-						'Directory.Packages.props',
-					);
-					if (result) {
-						logger?.debug(styleText('dim', `Updated backing CPM literal version for '${property.name}' in '${property.filePath}' to [${newVersion}].`));
-						await this.editor.write(property.filePath, result.updatedRaw);
-						this.trackDependencyVersionChange(
-							property.filePath,
-							property.name,
-							newVersion,
-						);
-					} else if (
-						extractReferenceVersion(parseProject(raw), property.name)?.replace(/^\[|\]$/g, '')
-						!== newVersion
-					) {
-						throw new Error(`No writable version for '${property.name}' in '${property.filePath}'.`);
-					}
-					packageData.version = newVersion;
-			}
-		});
+	async bumpOwnVersion(data: PackageData, version: string, logger?: Logger): Promise<void> {
+		const metadata = await this.metadataFor(data);
+		const edits = ownVersionEdits(metadata, version);
+		for (const { source } of edits)
+			if (source.type === PackageVersionSourceType.Unresolved)
+				throw new Error(`Cannot resolve version expression '${source.value}'.`);
+		await this.applyEdits(
+			data,
+			edits,
+			{ kind: 'own' },
+			logger,
+		);
+		data.version = version;
 	}
 
 	async bumpDependencyVersion(
-		dependentPackageData: PackageData,
-		targetDependencyName: string,
-		newVersion: string,
+		data: PackageData,
+		dependency: string,
+		version: string,
 		exact: boolean,
 		logger?: Logger,
 	): Promise<boolean> {
-		const projectPropertyMap = getMsbuildMetadata(dependentPackageData)?.properties;
-		let referencePath = dependentPackageData.path;
-		let referenceRoot = parseProject(await this.editor.readForParsing(referencePath, decodeXml));
-		const cpmPath = findCpmFile(referencePath);
-		if (cpmPath) {
-			const cpmRoot = parseProject(await this.editor.readForParsing(cpmPath, decodeXml));
-			const status = analyzeCpmFile(cpmRoot, targetDependencyName);
-			if (status.enabled && status.hasPackage) {
-				referencePath = cpmPath;
-				referenceRoot = cpmRoot;
-			}
-		}
-
-		const currentRefVersion = extractReferenceVersion(referenceRoot, targetDependencyName);
-		const propName = currentRefVersion
-			? /^\$\(([^)]+)\)$/.exec(currentRefVersion.trim())?.[1]
-			: undefined;
-		const resolvedProp = propName ? projectPropertyMap?.get(propName.toLowerCase()) : undefined;
-		// Resolve the destination before locking: a property can live in the reference file itself.
-		const destination = resolvedProp?.filePath ?? referencePath;
-		return this.runLocked(destination, async () => {
-			const raw = await this.editor.read(destination, decodeXml);
-			let updatedRaw: string;
-			if (resolvedProp && propName) {
-				updatedRaw = updateMsbuildProperty(
-					raw,
-					propName,
-					newVersion,
-				);
-				logger?.debug(styleText('dim', `Updating backing MSBuild property '${propName}' in '${destination}' to ${newVersion}...`));
-			} else {
-				const result = bumpMsbuildReferenceVersion(
-					raw,
-					targetDependencyName,
-					newVersion,
-					exact,
-					logger,
-					dependentPackageData.name,
-				);
-				if (!result) {
-					// Another package may already have updated this shared reference.
-					return (
-						this.dependencyVersionChanges
-							.get(normalisePath(destination))
-							?.get(targetDependencyName) === newVersion
-					);
-				}
-				updatedRaw = result.updatedRaw;
-			}
-
-			await this.editor.write(destination, updatedRaw);
-			if (resolvedProp) resolvedProp.value = newVersion;
-			this.trackDependencyVersionChange(
-				destination,
-				targetDependencyName,
-				newVersion,
-			);
-			if (normalisePath(destination) === normalisePath(dependentPackageData.path)) {
-				dependentPackageData.rawContent = updatedRaw;
-			}
-			return true;
-		});
+		const metadata = await this.metadataFor(data);
+		const sources = metadata.references.get(dependency) ?? [];
+		// A bump hook or an editor may have redirected this reference since the workspace scan.
+		const project = parseProject(await this.editor.readForParsing(data.path, decodeXml));
+		const projectPath = normalisePath(data.path);
+		const properties = new Map(metadata.properties.entries().filter(([, prop]) => prop.filePath !== projectPath));
+		collectPropertiesFromDom(
+			project,
+			projectPath,
+			properties,
+		);
+		const centralPath = findCpmFile(data.path);
+		const central = centralPath ? centralVersionInfo(parseProject(await this.editor.readForParsing(centralPath, decodeXml)), centralPath) : undefined;
+		const current = referenceSources(
+			dependency,
+			readReferences(project).get(dependency),
+			data.path,
+			central,
+			properties,
+		);
+		const plannedTargets = new Set(sources.map(storageKey));
+		const currentTargets = new Set(current.map(storageKey));
+		if (currentTargets.size !== plannedTargets.size || !currentTargets.isSubsetOf(plannedTargets))
+			throw new Error(`The reference to '${dependency}' in '${data.path}' changed since the scan. Rescan the workspace before bumping.`);
+		return this.applyEdits(
+			data,
+			sources.map(source => ({
+				source,
+				value: version,
+			})),
+			{
+				kind: 'reference',
+				exact,
+			},
+			logger,
+		);
 	}
 
-	private trackDependencyVersionChange(
-		filePath: string,
-		packageName: string,
-		version: string,
-	) {
-		const path = normalisePath(filePath);
-		const versions = this.dependencyVersionChanges.get(path) ?? new Map<string, string>();
-		versions.set(packageName, version);
-		this.dependencyVersionChanges.set(path, versions);
+	private async applyEdits(
+		data: PackageData,
+		edits: VersionEdit[],
+		mode: { kind: 'own' } | {
+			kind: 'reference';
+			exact: boolean;
+		},
+		logger?: Logger,
+	): Promise<boolean> {
+		let changed = false;
+		for (const [path, fileEdits] of Map.groupBy(edits, edit => edit.source.filePath)) {
+			await this.runLocked(path, async () => {
+				const raw = await this.editor.read(path, decodeXml);
+				let content = raw;
+				const observed = new Map<PackageVersionSource, string>();
+				for (const {
+					source,
+					value,
+				} of fileEdits) {
+					if (source.type === PackageVersionSourceType.Property) {
+						const updated = updateMsbuildProperty(
+							content,
+							source.name,
+							value,
+						);
+						if (updated !== content) logger?.info(`Updating '${path}' MSBuild property '${source.name}' to ${value}.`);
+						content = updated;
+						observed.set(source, value);
+					} else if (source.type === PackageVersionSourceType.Reference) {
+						const exact = mode.kind === 'own' || mode.exact;
+						const result = bumpMsbuildReferenceVersion(
+							content,
+							source.name,
+							value,
+							exact,
+							logger,
+							data.name,
+						);
+						content = result.updatedRaw;
+						if (mode.kind === 'own') {
+							if (!result.versions.has(value) && !result.versions.has(`[${value}]`))
+								throw new Error(`No writable version for '${source.name}' in '${path}'.`);
+							observed.set(source, value);
+						} else {
+							const expected = getUpdatedReferenceVersion(
+								source.value,
+								value,
+								exact,
+							);
+							if (result.versions.has(expected)) observed.set(source, expected);
+						}
+					}
+				}
+				if (content !== raw) {
+					await this.editor.write(path, content);
+					changed = true;
+				}
+				if (normalisePath(data.path) === path) data.rawContent = content;
+				// A sibling can commit the same shared edit first. Report it once per consumer.
+				for (const [source, value] of observed) {
+					if (source.value !== value) changed = true;
+					source.value = value;
+				}
+			});
+		}
+		return changed;
 	}
 
 	private runLocked<T>(filePath: string, action: () => Promise<T>): Promise<T> {

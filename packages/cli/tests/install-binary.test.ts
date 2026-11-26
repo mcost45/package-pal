@@ -19,13 +19,79 @@ import {
 	test,
 } from 'bun:test';
 import { c } from 'tar';
+import workspacePackage from '../../../package.json';
+import utilPackage from '../../util/package.json';
 import packageJson from '../package.json';
+import { withWorkspace } from './fixtures.ts';
 import {
 	integrationTestTimeoutMs,
 	runProcess,
 } from './process.ts';
 
 const node = Bun.which('node');
+
+test.each(['missing', 'unexpected'] as const)('Rejects %s binary packages before compiling a release', issue => withWorkspace(async (root) => {
+	const repo = resolve(import.meta.dirname, '../../..');
+	const script = 'scripts/compile-cli-target-packages.ts';
+	await Bun.write(join(root, script), Bun.file(join(repo, script)));
+	cpSync(
+		join(repo, 'packages/cli/src/lib/install'),
+		join(root, 'packages/cli/src/lib/install'),
+		{ recursive: true },
+	);
+	const dependencies = new Map(Object.entries(packageJson.optionalDependencies));
+	const name = issue === 'missing' ? '@package-pal/cli-linux-x64' : '@package-pal/cli-unlisted';
+	if (issue === 'missing') dependencies.delete(name);
+	else dependencies.set(name, packageJson.optionalDependencies['@package-pal/cli-linux-x64']);
+	await Bun.write(join(root, 'packages/cli/package.json'), JSON.stringify({
+		...packageJson,
+		optionalDependencies: Object.fromEntries(dependencies),
+	}));
+	const result = await runProcess([process.execPath, script], { cwd: root });
+	expect(result.code).not.toBe(0);
+	expect(result.stderr).toContain(name);
+	expect(readdirSync(root)).not.toContain('dist');
+}));
+
+test('The CLI release manifest preserves platform packages as optional dependencies', () => withWorkspace(async (root) => {
+	const repo = resolve(import.meta.dirname, '../../..');
+	for (const path of [
+		'package.json',
+		'packages/cli/src/index.ts',
+		'packages/cli/tsconfig.lib.json',
+		'packages/cli/bin/ppal',
+		'packages/util/package.json',
+		'packages/core/package.json',
+		'packages/adapter-msbuild/package.json',
+		'packages/adapter-package-json/package.json',
+	]) {
+		await Bun.write(join(root, path), Bun.file(join(repo, path)));
+	}
+	await Bun.write(join(root, 'packages/cli/package.json'), JSON.stringify({
+		...packageJson,
+		devDependencies: {
+			...packageJson.devDependencies,
+			'@package-pal/util': 'workspace:' + utilPackage.version,
+		},
+	}));
+	cpSync(
+		join(repo, 'packages/cli/src/lib/install'),
+		join(root, 'packages/cli/src/lib/install'),
+		{ recursive: true },
+	);
+	const build = await runProcess([
+		process.execPath,
+		join(repo, 'scripts/build-package.ts'),
+		'cli',
+	], { cwd: root });
+	expect(build.code, build.stderr).toBe(0);
+	const manifest = await Bun.file(join(root, 'dist/cli/package.json')).json() as typeof packageJson & { peerDependencies?: unknown };
+	expect(manifest.optionalDependencies).toEqual(packageJson.optionalDependencies);
+	expect(manifest.dependencies).toEqual(packageJson.dependencies);
+	expect(manifest.peerDependencies).toBeUndefined();
+	expect(manifest.devDependencies['@package-pal/util']).toBe(utilPackage.version);
+	expect(manifest.devDependencies.typescript).toBe(workspacePackage.workspaces.catalog.typescript);
+}));
 
 test.skipIf(!node).each([true, false])(
 	'Activates only a version-validated binary that can launch offline (valid=%s)',

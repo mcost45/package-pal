@@ -56,21 +56,18 @@ export function generateGraphTree({
 
 		const styledNode = formatNode(name, version);
 
-		// Compute the current line
 		let line = '';
 		if (!isRoot) {
 			line += prefix + (isLast ? '└── ' : '├── ');
 		}
 		line += styledNode;
 
-		// Check for circular dependency in current path
 		if (seenInPath.has(name)) {
 			line += formatCircular();
 			lines.push(line);
 			return;
 		}
 
-		// Check if already visited globally
 		const alreadyVisited = globalVisited.has(name);
 		if (!full && alreadyVisited && !isRoot) {
 			if (node?.pointsToPackages.size) {
@@ -82,11 +79,9 @@ export function generateGraphTree({
 
 		lines.push(line);
 
-		// Record visit
 		globalVisited.add(name);
 		const childNames = Array.from(node?.pointsToPackages ?? []).sort(comparePackages);
 
-		// Recurse into children
 		if (!childNames.length) return;
 		const nextSeenInPath = new Set(seenInPath);
 		nextSeenInPath.add(name);
@@ -110,7 +105,6 @@ export function generateGraphTree({
 	};
 
 	if (packageName) {
-		// Single package requested
 		if (!graph.has(packageName)) {
 			throw new Error(`Package "${packageName}" not found in the workspace.`);
 		}
@@ -123,10 +117,7 @@ export function generateGraphTree({
 		});
 		return lines.join('\n');
 	}
-	// Print entire graph
-	// Determine root nodes:
-	// - If dependents is false (dependencies direction), a root has 0 dependents (dependents in packageGraphs has 0 pointsToPackages).
-	// - If dependents is true (dependents direction), a root has 0 dependencies (dependencies in packageGraphs has 0 pointsToPackages).
+	// Roots have no incoming edges in the direction being displayed.
 	const rootGraph = dependents ? packageGraphs.dependencies : packageGraphs.dependents;
 	const roots: string[] = [];
 
@@ -138,11 +129,10 @@ export function generateGraphTree({
 
 	const sortedRoots = roots.sort(comparePackages);
 
-	// Print trees for all detected roots
 	let first = true;
 	for (const root of sortedRoots) {
 		if (!first) {
-			lines.push(''); // spacing between separate trees
+			lines.push('');
 		}
 		first = false;
 		printNode({
@@ -154,13 +144,12 @@ export function generateGraphTree({
 		});
 	}
 
-	// Print any leftover unvisited nodes (e.g. cycles disconnected from roots)
+	// A cycle can be unreachable from every root.
 	const leftovers = Array.from(graph.keys())
 		.filter(name => !globalVisited.has(name))
 		.sort(comparePackages);
 
 	for (const leftover of leftovers) {
-		// A leftover might have already been visited by a previous leftover tree
 		if (globalVisited.has(leftover)) {
 			continue;
 		}

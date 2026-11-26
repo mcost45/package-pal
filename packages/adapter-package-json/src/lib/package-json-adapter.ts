@@ -27,15 +27,13 @@ import {
 } from './functions/parse-package-json.ts';
 import type { PackageManifest } from './functions/parse-package-json.ts';
 
-const updateRange = (current: string, version: string): string => {
-	const workspace = current.startsWith('workspace:') ? 'workspace:' : '';
-	const range = workspace ? current.slice(workspace.length) : current;
+const updateRange = (range: string, version: string): string => {
 	const match = /(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?)$/.exec(range);
 	const updated = match
 		? range.slice(0, match.index) + version
 		: `${range.startsWith('~') ? '~' : '^'}${version}`;
 	// Replacing an upper bound (e.g. <2.0.0) must not exclude the new version.
-	return workspace + (semver.satisfies(version, updated) ? updated : `^${version}`);
+	return semver.satisfies(version, updated) ? updated : `^${version}`;
 };
 
 export class PackageJsonAdapter extends PackageAdapter {
@@ -121,22 +119,23 @@ export class PackageJsonAdapter extends PackageAdapter {
 					continue;
 				}
 
-				const cleanRange = depVersion.startsWith('workspace:')
-					? depVersion.slice('workspace:'.length)
-					: depVersion;
+				const prefix = depVersion.startsWith('workspace:') ? 'workspace:' : '';
+				const cleanRange = depVersion.slice(prefix.length);
+				// Protocols, paths, aliases and Git shorthands select a source independently of its version.
+				if (/[:/\\@#]/.test(cleanRange) || /^\.\.?$|\.(?:tgz|tar\.gz)$/i.test(cleanRange)) continue;
 
 				const canOptimize = /\d/.test(cleanRange);
 
 				if (
 					exact
-						? depVersion === newVersion
+						? cleanRange === newVersion
 						: canOptimize && semver.satisfies(newVersion, cleanRange)
 				) {
 					logger?.debug(styleText('dim', `Skipping '${dependentPackageData.name}': ${field} version '${depVersion}' already satisfies '${newVersion}'.`));
 					continue;
 				}
 
-				const updatedVersion = exact ? newVersion : updateRange(depVersion, newVersion);
+				const updatedVersion = prefix + (exact ? newVersion : updateRange(cleanRange, newVersion));
 				if (updatedVersion === depVersion) continue;
 				entry[targetDependencyName] = updatedVersion;
 				logger?.info(`Updating '${dependentPackageData.name}' ${field} '${targetDependencyName}': ${depVersion} → ${updatedVersion}.`);

@@ -1,6 +1,5 @@
 import type { ValueOf } from '@package-pal/util';
 import type { Logger } from '../../configuration/types/logger.ts';
-import type { PackageGraph } from '../../graph/types/package-graph.ts';
 
 export const WatchSessionPhase = {
 	Active: 'Active',
@@ -13,7 +12,8 @@ export class WatchSession {
 	readonly controller = new AbortController();
 	readonly tasks = new Set<Promise<unknown>>();
 	private readonly recoveries = new Set<Promise<void>>();
-	coverage: PackageGraph | undefined;
+	readonly processing = new Set<string>();
+	readonly liveWorkers = new Set<string>();
 	phase: ValueOf<typeof WatchSessionPhase> = WatchSessionPhase.Active;
 
 	private readonly logger: Logger;
@@ -47,7 +47,6 @@ export class WatchSession {
 	fail(error?: unknown) {
 		if (this.phase !== WatchSessionPhase.Active) return;
 		this.phase = WatchSessionPhase.Failed;
-		this.coverage = undefined;
 		try {
 			if (error !== undefined) this.logger.error(error);
 			this.logger.error('Processing failed.');

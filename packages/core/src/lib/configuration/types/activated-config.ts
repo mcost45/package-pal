@@ -1,7 +1,7 @@
 import type { DeepRequired } from '@package-pal/util';
 import type { Config } from './config.ts';
 
-export type ActivatedConfig = DeepRequired<Config>;
+export type ActivatedConfig = DeepRequired<Omit<Config, 'packages'>> & Pick<Config, 'packages'>;
 
 export type ActivatedBumpConfig = ActivatedConfig['bump'];
 

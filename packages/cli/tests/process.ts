@@ -9,7 +9,15 @@ export const startProcess = (command: string[], options: {
 	env?: Record<string, string | undefined>;
 	stdin?: 'pipe';
 }) => {
-	const child = Bun.spawn(command, {
+	// Own the whole Bun fixture tree from startup, including detached descendants.
+	const windowsJob = process.platform === 'win32' && command[0] === process.execPath;
+	const child = Bun.spawn(windowsJob
+		? [
+				process.execPath,
+				'--no-orphans',
+				...command.slice(1),
+			]
+		: command, {
 		cwd: options.cwd,
 		env: {
 			...process.env,
@@ -85,7 +93,9 @@ export const startProcess = (command: string[], options: {
 	});
 	const terminate = async () => {
 		if (finished) return;
-		if (process.platform === 'win32') {
+		if (windowsJob) {
+			if (child.exitCode === null) child.kill('SIGKILL');
+		} else if (process.platform === 'win32') {
 			// Keep the parent alive until taskkill has enumerated its descendants.
 			// Killing the parent first can orphan a hook that still owns the pipes.
 			const killer = Bun.spawn([

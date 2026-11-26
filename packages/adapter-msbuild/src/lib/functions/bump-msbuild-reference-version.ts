@@ -12,11 +12,6 @@ const isWritableVersion = (v: string): boolean => {
 
 	if (!s) return false;
 
-	// If it is a clean MSBuild property expression, it is writable!
-	if (/^\$\([a-zA-Z0-9_.-]+\)$/.test(s)) {
-		return true;
-	}
-
 	// If it is a bracketed single version, it is writable!
 	if (/^\[\d+(\.\d+){1,2}([-+][a-zA-Z0-9.-]+)?\]$/.test(s)) {
 		return true;
@@ -37,12 +32,12 @@ const isWritableVersion = (v: string): boolean => {
 		|| /^workspace:/i.test(s);
 };
 
-const getUpdatedVersion = (
+export const getUpdatedReferenceVersion = (
 	currentVersion: string,
 	bumpedVersion: string,
 	exact: boolean,
 ): string => {
-	if (/^\$\([a-zA-Z0-9_.-]+\)$/.test(currentVersion.trim())) {
+	if (!isWritableVersion(currentVersion)) {
 		return currentVersion;
 	}
 
@@ -72,11 +67,8 @@ export const bumpMsbuildReferenceVersion = (
 	exact = false,
 	logger?: Logger,
 	dependentName?: string,
-): {
-	updatedRaw: string;
-	currentVersion: string;
-} | undefined => {
-	let currentVersion = '';
+) => {
+	const versions = new Set<string>();
 	let modified = false;
 	const updatedRaw = editXml(dependentRaw, (root) => {
 		for (const node of walkElements(root)) {
@@ -86,16 +78,12 @@ export const bumpMsbuildReferenceVersion = (
 			const versionChild = elements(node).find(child => child.name.toLowerCase() === 'version');
 			const version = versionKey ? node.attributes[versionKey] : elementText(versionChild);
 			if (!version) continue;
-			currentVersion = version;
-			if (!isWritableVersion(version)) {
-				logger?.debug(`Ignored bump of package '${packageName}' in '${dependentName ?? ''}' because current version '${version}' is not a writable SemVer form.`);
-				continue;
-			}
-			const nextVersion = getUpdatedVersion(
+			const nextVersion = getUpdatedReferenceVersion(
 				version,
 				bumpedVersion,
 				exact,
 			);
+			versions.add(nextVersion);
 			if (nextVersion === version) continue;
 			if (versionKey) node.attributes[versionKey] = nextVersion;
 			else if (versionChild) versionChild.children = [nextVersion];
@@ -104,10 +92,8 @@ export const bumpMsbuildReferenceVersion = (
 		}
 		return modified;
 	});
-	return updatedRaw !== dependentRaw
-		? {
-				updatedRaw,
-				currentVersion,
-			}
-		: undefined;
+	return {
+		updatedRaw,
+		versions,
+	};
 };

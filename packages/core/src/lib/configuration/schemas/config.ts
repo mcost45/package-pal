@@ -30,7 +30,7 @@ export const Config = zObject({
 				'warn',
 				'error',
 			] as const).every(method => typeof (value as Logger)[method] === 'function');
-	}, { message: 'Expected a logger with debug, info, warn, and error methods' })),
+	}, { error: 'Expected a logger with debug, info, warn, and error methods' })),
 	/**
 	 * The package adapter to use for scanning and parsing monorepo packages.
 	 * @default 'auto'
@@ -42,10 +42,10 @@ export const Config = zObject({
 	])),
 	/**
 	 * Tell PackagePal where to look for package files.
-	 * @default 'packages/*'
+	 * Defaults to the selected adapter's patterns. The package.json adapter scans `packages/*`.
 	 * @example
-	 * // ppal.config.json
-	 * { "packages": "packages/*" }
+	 * // ppal.config.ts
+	 * export default { packages: 'packages/*' };
 	 */
 	packages: z.optional(z.union([z.string(), z.array(z.string())])),
 	/** Versioning strategy. */
@@ -54,12 +54,12 @@ export const Config = zObject({
 		 * Pre-release identifier to use when bumping versions.
 		 * @default ''
 		 * @example
-		 * // ppal.config.json
-		 * { "version": { "preId": "beta" } }
+		 * // ppal.config.ts
+		 * export default { version: { preId: 'beta' } };
 		 */
 		preId: z.optional(z.string()),
 		/**
-		 * If true, all dependencies will be bumped to the new version exactly (no ranges or wildcards).
+		 * Pin version-based references to the bumped package. File, catalog and alias references keep their source.
 		 * @default false
 		 */
 		exact: z.optional(z.boolean()),
@@ -68,12 +68,7 @@ export const Config = zObject({
 	bump: z.optional(zLooseObjectWithoutIndexSignature({
 		/** Patterns to ignore and prevent bumping matching package manifests or package directories. */
 		ignore: z.optional(z.union([z.string(), z.array(z.string())])),
-		/**
-		 * Lifecycle hooks for bumped packages.
-		 * Hooks may run synchronous or asynchronous JavaScript. Promise results are awaited.
-		 * Return or resolve to a non-empty string to run it as a shell command after the hook completes;
-		 * return or resolve without a value (`void`/`undefined`) to run JavaScript only.
-		 */
+		/** Bump hooks follow the `SubprocessCallback` return contract. */
 		hooks: z.optional(zObject({
 			/** Called before each bumped package's processing hook. */
 			onBeforeProcessPackage: z.optional(zSubprocessCallback<BumpPackageCallbackProps>()),
@@ -107,12 +102,7 @@ export const Config = zObject({
 		debounceMs: z.optional(z.number()),
 		/** Patterns to ignore and prevent watch updates from matching files. */
 		ignore: z.optional(z.union([z.string(), z.array(z.string())])),
-		/**
-		 * Lifecycle hooks to tap into different stages of topological package processing and readiness.
-		 * Hooks may run synchronous or asynchronous JavaScript. Promise results are awaited.
-		 * Return or resolve to a non-empty string to run it as a shell command after the hook completes;
-		 * return or resolve without a value (`void`/`undefined`) to run JavaScript only.
-		 */
+		/** Watch hooks follow the `SubprocessCallback` return contract. */
 		hooks: z.optional(zObject({
 			/** Called once when watch is initialised. */
 			onInit: z.optional(zSubprocessCallback()),
@@ -120,9 +110,9 @@ export const Config = zObject({
 			onBeforeProcessPackage: z.optional(zSubprocessCallback<ProcessPackageCallbackProps>()),
 			/** Called to process each package. */
 			onProcessPackage: z.optional(zSubprocessCallback<ProcessPackageCallbackProps>()),
-			/** Called if an error occurs while processing a package. */
+			/** Runs when subprocess output matches `matchLongRunningOutputAsErrored`. Return a recovery command to resume on success. */
 			onProcessPackageError: z.optional(zSubprocessCallback<ProcessPackageCallbackProps>()),
-			/** Called after each package is successfully processed. */
+			/** Runs after processing. A returned command must finish successfully or signal readiness. */
 			onAfterProcessPackage: z.optional(zSubprocessCallback<ProcessPackageCallbackProps>()),
 			/** Called after all packages have been processed, before packages ready. */
 			onBeforePackagesReady: z.optional(zSubprocessCallback<PackagesReadyCallbackProps>()),

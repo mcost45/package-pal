@@ -50,8 +50,10 @@ const patchDeps = (
 			continue;
 		}
 
-		const prefix = version.replace(`${versionMapType}:`, '') || '';
-		out[dep] = prefix === '*' ? actual : prefix + actual;
+		const range = version.slice(versionMapType.length + 1);
+		if (versionMapType === 'catalog' || !range || range === '*') out[dep] = actual;
+		else if (range === '^' || range === '~') out[dep] = range + actual;
+		else out[dep] = range;
 	}
 
 	return out;
@@ -260,31 +262,19 @@ for (const field of fieldsToCopy) {
 }
 
 const outPackageVersion = outPackage.version as string;
-const outPackageDeps = outPackage.dependencies as Record<string, string> | undefined;
-outPackage.dependencies = patchDeps(
-	catalogVersions,
-	workspaceVersions,
-	outPackageVersion,
-	outPackageDeps,
-);
-outPackage.peerDependencies = patchDeps(
-	catalogVersions,
-	workspaceVersions,
-	outPackageVersion,
-	outPackageDeps,
-);
-outPackage.devDependencies = patchDeps(
-	catalogVersions,
-	workspaceVersions,
-	outPackageVersion,
-	outPackageDeps,
-);
-outPackage.optionalDependencies = patchDeps(
-	catalogVersions,
-	workspaceVersions,
-	outPackageVersion,
-	outPackageDeps,
-);
+for (const field of [
+	'dependencies',
+	'peerDependencies',
+	'devDependencies',
+	'optionalDependencies',
+]) {
+	outPackage[field] = patchDeps(
+		catalogVersions,
+		workspaceVersions,
+		outPackageVersion,
+		outPackage[field] as Record<string, string> | undefined,
+	);
+}
 
 if (sourcePackage.exports) {
 	outPackage.exports = {'.': {

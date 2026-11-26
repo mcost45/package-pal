@@ -6,26 +6,23 @@ export interface MsbuildProperty {
 	filePath: string;
 }
 
-export type PackageVersionSource =
-	| {
-		type: typeof PackageVersionSourceType.Property | typeof PackageVersionSourceType.CpmLiteral;
-		name: string;
-		filePath: string;
-	}
-	| {
-		type: typeof PackageVersionSourceType.Inline | typeof PackageVersionSourceType.Default;
-		filePath: string;
-	}
-	| {
-		type: typeof PackageVersionSourceType.Unresolved;
-		expression: string;
-		filePath: string;
-	};
+export interface PackageVersionSource extends MsbuildProperty {
+	type: PackageVersionSourceType;
+	name: string;
+}
 
 export interface MsbuildMetadata {
 	adapter: 'msbuild';
 	properties: Map<string, MsbuildProperty>;
 	versionSource: PackageVersionSource;
+	versionSuffix?: PackageVersionSource;
+	references: Map<string, PackageVersionSource[]>;
+}
+
+export interface CentralPackageVersions {
+	filePath: string;
+	enabled: boolean;
+	versions: Map<string, string[]>;
 }
 
 export const getMsbuildMetadata = (data: PackageData): MsbuildMetadata | undefined => {
@@ -42,6 +39,7 @@ export class MsbuildScanContext {
 	readonly projectProperties = new Map<string, Map<string, MsbuildProperty>>();
 	readonly directoryFiles = new Map<string, Promise<string[]>>();
 	readonly propertyFiles = new Map<string, Promise<Map<string, string>>>();
-	readonly cpmVersions = new Map<string, Map<string, string>>();
+	readonly cpmVersions = new Map<string, CentralPackageVersions>();
+
 	readonly cpmPaths = new Map<string, string | null>();
 }

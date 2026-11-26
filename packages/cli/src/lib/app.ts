@@ -16,6 +16,7 @@ import type { CliContext } from './commands/common.ts';
 import { forEach } from './commands/for-each.ts';
 import { list } from './commands/list.ts';
 import { watch } from './commands/watch.ts';
+import { getBinaryReleaseVersion } from './install/binary-targets.js';
 import {
 	CommandCancelledError,
 	CommandOutput,
@@ -36,7 +37,7 @@ const root = buildRouteMap({
 	aliases: { ls: 'list' },
 });
 
-const currentVersion = assertDefined(Object.values(packageJson.optionalDependencies)[0]);
+const currentVersion = getBinaryReleaseVersion(packageJson.optionalDependencies);
 const helpFormatting: HelpIntegrationConfiguration['formatting'] = {
 	caseStyle: 'convert-camel-to-kebab',
 	useAliasInUsageLine: false,

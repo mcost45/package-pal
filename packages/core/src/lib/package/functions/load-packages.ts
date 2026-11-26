@@ -10,21 +10,13 @@ export const loadPackages = async (
 	adapter: PackageAdapter,
 	logger: Logger,
 ) => {
-	let resolvedPatterns = packagePatterns;
-	if (
-		packagePatterns.length === 1
-		&& packagePatterns[0] === 'packages/*'
-	) {
-		resolvedPatterns = adapter.defaultPatterns;
-	}
-
-	const patternContent = resolvedPatterns.map(pattern => `'${pattern}'`).join(', ');
+	const patternContent = packagePatterns.map(pattern => `'${pattern}'`).join(', ');
 	logger.debug(styleText('dim', `Loading packages matching pattern/s ${patternContent}...${rootDir ? ` from ${rootDir}` : ''}`));
 	const packages: PackageData[] = [];
 	const seenByName = new Map<string, string>();
 
 	for await (const packageData of adapter.scanPackages(
-		Array.from(new Set(resolvedPatterns)),
+		Array.from(new Set(packagePatterns)),
 		logger,
 		rootDir,
 	)) {

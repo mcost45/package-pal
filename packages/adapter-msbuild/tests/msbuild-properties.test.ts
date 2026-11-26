@@ -136,6 +136,27 @@ describe('Property-backed versions', () => {
 		}
 	});
 
+	test('A changed dependency binding cannot redirect a planned property write', async () => {
+		const adapter = new MsbuildAdapter();
+		const path = join(tempDir, 'src/MyConsumer/MyConsumer.csproj');
+		const raw = '<Project><PropertyGroup><First>1.0.0</First><Second>1.0.0</Second></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="$(First)"/></ItemGroup></Project>';
+		await Bun.write(path, raw);
+		const [pkg] = await Array.fromAsync(adapter.scanPackages(
+			['**/*.csproj'],
+			undefined,
+			tempDir,
+		));
+		const edited = raw.replace('$(First)', '$(Second)');
+		await Bun.write(path, edited);
+		expect(adapter.bumpDependencyVersion(
+			assertDefined(pkg),
+			'Lib',
+			'2.0.0',
+			false,
+		)).rejects.toThrow(/changed.*scan/i);
+		expect(await Bun.file(path).text()).toBe(edited);
+	});
+
 	test.each(['project', 'cpm'])(
 		'Bumps a dependency property declared in the same %s file',
 		async (location) => {

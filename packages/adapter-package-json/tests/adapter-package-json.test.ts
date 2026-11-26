@@ -90,20 +90,76 @@ describe('PackageJsonAdapter', () => {
 	});
 
 	const versionCases = [
-		['workspace:^1.2.3', 'workspace:^2.5.0'],
-		['workspace:~1.2.3', 'workspace:~2.5.0'],
-		['workspace:*', 'workspace:^2.5.0'],
-		['workspace:^', 'workspace:^2.5.0'],
-		['workspace:~', 'workspace:~2.5.0'],
-		['^1.2.3', '^2.5.0'],
-		['~1.2.3', '~2.5.0'],
-		['1.2.3', '2.5.0'],
-		['1.2.3-beta.1+build', '2.5.0'],
-		['<1.2.3', '^2.5.0'],
-		['>=1.2.3 <2.0.0', '^2.5.0'],
-		['workspace:>=1.2.3 <2.0.0', 'workspace:^2.5.0'],
-		['latest', '^2.5.0'],
-		['*', '^2.5.0'],
+		[
+			'workspace:^1.2.3',
+			'workspace:^2.5.0',
+			'workspace:2.6.0',
+		],
+		[
+			'workspace:~1.2.3',
+			'workspace:~2.5.0',
+			'workspace:2.6.0',
+		],
+		[
+			'workspace:*',
+			'workspace:^2.5.0',
+			'workspace:2.6.0',
+		],
+		[
+			'workspace:^',
+			'workspace:^2.5.0',
+			'workspace:2.6.0',
+		],
+		[
+			'workspace:~',
+			'workspace:~2.5.0',
+			'workspace:2.6.0',
+		],
+		[
+			'^1.2.3',
+			'^2.5.0',
+			'2.6.0',
+		],
+		[
+			'~1.2.3',
+			'~2.5.0',
+			'2.6.0',
+		],
+		[
+			'1.2.3',
+			'2.5.0',
+			'2.6.0',
+		],
+		[
+			'1.2.3-beta.1+build',
+			'2.5.0',
+			'2.6.0',
+		],
+		[
+			'<1.2.3',
+			'^2.5.0',
+			'2.6.0',
+		],
+		[
+			'>=1.2.3 <2.0.0',
+			'^2.5.0',
+			'2.6.0',
+		],
+		[
+			'workspace:>=1.2.3 <2.0.0',
+			'workspace:^2.5.0',
+			'workspace:2.6.0',
+		],
+		[
+			'latest',
+			'^2.5.0',
+			'2.6.0',
+		],
+		[
+			'*',
+			'^2.5.0',
+			'2.6.0',
+		],
 	];
 
 	test.each(versionCases)('updates range %s across dependency sections to %s', async (current, expected) => {
@@ -137,7 +193,7 @@ describe('PackageJsonAdapter', () => {
 		});
 	});
 
-	test.each(versionCases)('pins %s exactly across dependency sections', async (current) => {
+	test.each(versionCases)('pins %s exactly across dependency sections', async (current, _range, pin) => {
 		const pkg = await createPackage(JSON.stringify({
 			name: 'app',
 			dependencies: { dep: current },
@@ -153,10 +209,10 @@ describe('PackageJsonAdapter', () => {
 		)).toBe(true);
 		expect(await Bun.file(pkg.path).json()).toEqual({
 			name: 'app',
-			dependencies: { dep: '2.6.0' },
-			devDependencies: { dep: '2.6.0' },
-			peerDependencies: { dep: '2.6.0' },
-			optionalDependencies: { dep: '2.6.0' },
+			dependencies: { dep: pin },
+			devDependencies: { dep: pin },
+			peerDependencies: { dep: pin },
+			optionalDependencies: { dep: pin },
 		});
 	});
 
@@ -196,6 +252,24 @@ describe('PackageJsonAdapter', () => {
 			name: 'app',
 			dependencies: { dep: '1.1.0' },
 		});
+	});
+
+	test.each([false, true])('preserves dependency sources when exact=%s', async (exact) => {
+		const raw = JSON.stringify({
+			name: 'app',
+			dependencies: { lib: 'file:../lib' },
+			devDependencies: { lib: 'catalog:tools' },
+			peerDependencies: { lib: 'workspace:../lib' },
+			optionalDependencies: { lib: 'npm:other-lib@^1.0.0' },
+		});
+		const pkg = await createPackage(raw);
+		expect(await adapter.bumpDependencyVersion(
+			pkg,
+			'lib',
+			'2.0.0',
+			exact,
+		)).toBe(false);
+		expect(await Bun.file(pkg.path).text()).toBe(raw);
 	});
 
 	test('repeating an exact dependency update leaves the manifest unchanged', async () => {

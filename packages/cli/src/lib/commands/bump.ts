@@ -37,7 +37,7 @@ export const bump = buildCliCommand<Flags, [string?, BumpVersionTypeValue?]>({
 			},
 			exact: {
 				kind: 'boolean',
-				brief: 'If true, all dependencies will be bumped to the new version exactly (no ranges or wildcards)',
+				brief: 'Pin version-based references to the bumped package. File, catalog and alias references keep their source.',
 				optional: true,
 			},
 			cascade: {
@@ -63,5 +63,5 @@ export const bump = buildCliCommand<Flags, [string?, BumpVersionTypeValue?]>({
 			}],
 		},
 	},
-	docs: { brief: 'Bumps the source package version and updates any dependents if the new version is no longer semver-compatible, preserving original version prefixes (e.g., `^`, `~`) - optionally cascade bump dependent package versions - does not publish' },
+	docs: { brief: 'Bump a package version and update references in its dependents' },
 });

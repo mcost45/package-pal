@@ -26,6 +26,45 @@ const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(asyn
 	await run(root);
 });
 
+test.concurrent('Rejects a reference edit that would change an unplanned project version', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const shared = '<Project><PropertyGroup><SharedVersion>1.0.0</SharedVersion></PropertyGroup></Project>';
+	const lib = '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>';
+	await Bun.write(join(root, 'Directory.Build.props'), shared);
+	await Bun.write(join(root, 'Lib.csproj'), lib);
+	await Bun.write(join(root, 'App.csproj'), '<Project><ItemGroup><PackageReference Include="Lib" Version="$(SharedVersion)"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'Other.csproj'), '<Project><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup></Project>');
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'major',
+	]);
+	expect(result.code).toBe(1);
+	expect(result.stderr).toContain('SharedVersion');
+	expect(result.stderr).toContain('Other');
+	expect(await Bun.file(join(root, 'Lib.csproj')).text()).toBe(lib);
+	expect(await Bun.file(join(root, 'Directory.Build.props')).text()).toBe(shared);
+}));
+
+test.concurrent('A non-cascading bump updates only direct consumers', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const central = '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>';
+	await Bun.write(join(root, 'Lib.csproj'), '<Project/>');
+	await Bun.write(join(root, 'Middle.csproj'), '<Project><ItemGroup><PackageReference Include="Lib" Version="1.0.0"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'app/App.csproj'), '<Project><ItemGroup><ProjectReference Include="../Middle.csproj"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'app/Directory.Packages.props'), central);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'major',
+		'--json',
+	]);
+	expect(result.code, result.stderr).toBe(0);
+	const { data } = JSON.parse(result.stdout) as { data: { packages: { name: string }[] } };
+	expect(data.packages.map(pkg => pkg.name)).toEqual(['Lib', 'Middle']);
+	expect(await Bun.file(join(root, 'app/Directory.Packages.props')).text()).toBe(central);
+}));
+
 test.concurrent.each([
 	{
 		cascade: 'minor',

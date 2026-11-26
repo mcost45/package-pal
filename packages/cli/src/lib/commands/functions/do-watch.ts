@@ -11,6 +11,7 @@ export default async function (this: CliContext, flags: Flags) {
 		rootDir,
 		packageData,
 		packageGraphs,
+		packageOrder,
 	} = await loadWorkspace(flags);
 	closeTerminalInput();
 
@@ -24,6 +25,7 @@ export default async function (this: CliContext, flags: Flags) {
 		config,
 		packageData,
 		packageGraphs,
+		packageOrder,
 		rootDir,
 	});
 	const stop = () => {

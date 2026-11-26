@@ -43,6 +43,7 @@ export const processWatchChanges = async (
 			throw new SubprocessError(`Watch hook '${debugName}' failed.`, result.exitCode);
 	};
 	try {
+		for (const group of order) for (const name of group) session.processing.add(name);
 		for (const group of order) {
 			await runAsync(
 				group.map(name => async () => {
@@ -73,6 +74,7 @@ export const processWatchChanges = async (
 						if (isCancelled()) return;
 						if (command)
 							await runWatchProcess(
+								name,
 								{
 									debugName: `process ${name}`,
 									shellCommand: command,
@@ -95,6 +97,8 @@ export const processWatchChanges = async (
 						);
 					} catch (error) {
 						session.fail(error);
+					} finally {
+						session.processing.delete(name);
 					}
 				}),
 				config.subprocess.concurrency,

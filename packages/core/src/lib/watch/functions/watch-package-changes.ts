@@ -12,7 +12,7 @@ import {
 import { getIgnoreGlobs } from '../../configuration/functions/get-ignore-globs.ts';
 import type { ActivatedWatchConfig } from '../../configuration/types/activated-config.ts';
 import type { Logger } from '../../configuration/types/logger.ts';
-import { mergeGraphs } from '../../graph/functions/merge-graphs.ts';
+import { generateTopologicalSortedGroups } from '../../graph/functions/generate-topological-sorted-groups.ts';
 import type { PackageGraphs } from '../../graph/types/package-graphs.ts';
 import type { PackageData } from '../../package/types/package-data.ts';
 import { runSubprocess } from '../../process/functions/run-subprocess.ts';
@@ -49,6 +49,7 @@ export const watchPackageChanges = (
 	config: ActivatedWatchConfig,
 	rootDir: string,
 	logger: Logger,
+	packageOrder = generateTopologicalSortedGroups(packageGraphs.dependencies, logger),
 ): WatchHandle => {
 	const ready = getDeferredPromise();
 	const closed = getDeferredPromise();
@@ -99,9 +100,10 @@ export const watchPackageChanges = (
 		if (isCancelled()) return;
 		const plan = getChangeLogic(
 			packageGraphs,
+			packageOrder,
 			changes,
-			session?.coverage,
-			config,
+			session?.phase === WatchSessionPhase.Active ? session : undefined,
+			config.subprocess.partialProcessing,
 			logger,
 		);
 		if (!initial && plan.action === ChangeAction.Ignore) return;
@@ -117,16 +119,12 @@ export const watchPackageChanges = (
 		}
 		const current = session;
 		if (changes.size) {
-			current.coverage
-				= current.coverage && plan.action !== ChangeAction.Restart
-					? mergeGraphs(current.coverage, plan.changedPackageSubgraph)
-					: plan.changedPackageSubgraph;
 			logger.info(`${plan.action === ChangeAction.Restart ? 'Restarting processing' : 'Initiating partial processing'} ${config.subprocess.concurrency === 1 ? 'sequentially' : 'in parallel'}.`);
 		}
 		const processing = current.track(processWatchChanges(
 			packageGraphs,
 			changes,
-			plan.changedPackageProcessOrder,
+			plan.groups,
 			current,
 			config,
 			logger,
@@ -167,7 +165,7 @@ export const watchPackageChanges = (
 		filePath: string | null,
 	) => {
 		if (isCancelled()) return;
-		// Missing filenames mean the watched directory changed; rescan it rather than dropping the event.
+		// Without a filename, use the watched directory for the modification-time check.
 		const path = filePath
 			? normalisePath(join(watchPath, normaliseWatchedFilePath(filePath)))
 			: normalisePath(watchPath);

@@ -19,8 +19,8 @@ export const collectPropertiesFromDom = (
 		for (const property of elements(group)) {
 			if (attribute(property, 'Condition') !== undefined) continue;
 			const value = elementText(property);
-			if (value) propertyMap.set(property.name.toLowerCase(), {
-				value,
+			if (value || property.name.toLowerCase() === 'versionsuffix') propertyMap.set(property.name.toLowerCase(), {
+				value: value ?? '',
 				filePath,
 			});
 		}
