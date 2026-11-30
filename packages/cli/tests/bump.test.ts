@@ -26,14 +26,14 @@ const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(asyn
 	await run(root);
 });
 
-test.concurrent('Rejects a reference edit that would change an unplanned project version', () => withWorkspace(async (root) => {
+test.concurrent.each(['$(SharedVersion)', '$(SharedVersion)-preview'])('Rejects a reference edit that would change unplanned version %s', expression => withWorkspace(async (root) => {
 	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
 	const shared = '<Project><PropertyGroup><SharedVersion>1.0.0</SharedVersion></PropertyGroup></Project>';
-	const lib = '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>';
+	const lib = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>';
 	await Bun.write(join(root, 'Directory.Build.props'), shared);
 	await Bun.write(join(root, 'Lib.csproj'), lib);
-	await Bun.write(join(root, 'App.csproj'), '<Project><ItemGroup><PackageReference Include="Lib" Version="$(SharedVersion)"/></ItemGroup></Project>');
-	await Bun.write(join(root, 'Other.csproj'), '<Project><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup></Project>');
+	await Bun.write(join(root, 'App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="$(SharedVersion)"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'Other.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><Version>${expression}</Version></PropertyGroup></Project>`);
 	const result = await runCli(root, [
 		'bump',
 		'Lib',
@@ -44,15 +44,212 @@ test.concurrent('Rejects a reference edit that would change an unplanned project
 	expect(result.stderr).toContain('Other');
 	expect(await Bun.file(join(root, 'Lib.csproj')).text()).toBe(lib);
 	expect(await Bun.file(join(root, 'Directory.Build.props')).text()).toBe(shared);
-}));
+}), integrationTestTimeoutMs);
+
+test.concurrent.each(['PackageReference', 'ProjectReference'])('Rejects a changed %s binding before writing the producer', kind => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const props = join(root, 'Directory.Build.props');
+	const shared = '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>';
+	await Bun.write(props, shared);
+	await Bun.write(join(root, 'Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
+	const references = kind === 'ProjectReference'
+		? `<ProjectReference Include="Lib.csproj" Condition="'$(LibVersion)' != '1.0.0'"/>`
+		: `
+		<PackageReference Include="Lib" Version="1.0.0" Condition="'$(LibVersion)' == '1.0.0'"/>
+		<PackageReference Include="Lib" Version="2.0.0" Condition="'$(LibVersion)' != '1.0.0'"/>`;
+	await Bun.write(join(root, 'App.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>${references}</ItemGroup></Project>`);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'major',
+		'--cascade',
+		'patch',
+	]);
+	expect(result.code).toBe(1);
+	expect(result.stderr).toContain('App.csproj');
+	expect(await Bun.file(props).text()).toBe(shared);
+}), integrationTestTimeoutMs);
+
+test.concurrent('A computed package reference follows a shared prerelease bump', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	await Bun.write(join(root, 'Directory.Build.props'), '<Project><PropertyGroup><VersionPrefix>1.0.0</VersionPrefix><VersionSuffix>beta.1</VersionSuffix></PropertyGroup></Project>');
+	await Bun.write(join(root, 'Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"/>');
+	const app = join(root, 'App.csproj');
+	const consumer = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>8.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="$(VersionPrefix)-$(VersionSuffix)"/></ItemGroup></Project>';
+	await Bun.write(app, consumer);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'prerelease',
+		'--preid',
+		'beta',
+	]);
+	expect(result.code, result.stderr).toBe(0);
+	const evaluated = await Bun.$`dotnet msbuild ${app} -nologo -getItem:PackageReference`.quiet().json() as {
+		Items: { PackageReference: {
+			Identity: string;
+			Version: string;
+		}[]; };
+	};
+	expect(evaluated.Items.PackageReference.find(item => item.Identity === 'Lib')?.Version).toBe('1.0.0-beta.2');
+	expect(await Bun.file(app).text()).toBe(consumer);
+}), integrationTestTimeoutMs);
+
+test.concurrent('A cascaded prerelease updates a reference computed from the consumer version', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const version = '<PropertyGroup><VersionPrefix>1.0.0</VersionPrefix><VersionSuffix>beta.1</VersionSuffix></PropertyGroup>';
+	await Bun.write(join(root, 'Lib.csproj'), `<Project Sdk="Microsoft.NET.Sdk">${version}</Project>`);
+	const app = join(root, 'App.csproj');
+	await Bun.write(app, `<Project Sdk="Microsoft.NET.Sdk">${version}<ItemGroup><PackageReference Include="Lib" Version="$(VersionPrefix)-$(VersionSuffix)"/></ItemGroup></Project>`);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'prerelease',
+		'--preid',
+		'beta',
+		'--cascade',
+		'prerelease',
+	]);
+	expect(result.code, result.stderr).toBe(0);
+	const evaluated = await Bun.$`dotnet msbuild ${app} -nologo -getProperty:PackageVersion -getItem:PackageReference`.quiet().json() as {
+		Properties: { PackageVersion: string };
+		Items: { PackageReference: {
+			Identity: string;
+			Version: string;
+		}[]; };
+	};
+	expect(evaluated.Properties.PackageVersion).toBe('1.0.0-beta.2');
+	expect(evaluated.Items.PackageReference.find(ref => ref.Identity === 'Lib')?.Version).toBe('1.0.0-beta.2');
+}), integrationTestTimeoutMs);
+
+test.concurrent('A cascade keeps its planned version and preserves other edits made by a package hook', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
+	const app = join(root, 'App.csproj');
+	await Bun.write(app, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>1.0.0</Version></PropertyGroup><ItemGroup><ProjectReference Include="Lib.csproj"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'ppal.config.ts'), `export default { adapter: "msbuild", bump: { hooks: {
+		onProcessPackage: async ({name}) => {
+			if (name !== 'Lib') return;
+			const app = ${JSON.stringify(app)};
+			await Bun.write(app, (await Bun.file(app).text()).replace('<Version>1.0.0</Version>', '<Description>From hook</Description><Version>9.0.0</Version>'));
+		}
+	} } };`);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'patch',
+		'--cascade',
+		'patch',
+	]);
+	expect(result.code, result.stderr).toBe(0);
+	const evaluated = await Bun.$`dotnet msbuild ${app} -nologo -getProperty:PackageVersion,Description`.quiet().json() as {
+		Properties: {
+			PackageVersion: string;
+			Description: string;
+		};
+	};
+	expect(evaluated.Properties).toEqual({
+		PackageVersion: '1.0.1',
+		Description: 'From hook',
+	});
+}), integrationTestTimeoutMs);
+
+test.skipIf(process.platform !== 'win32')('Cascades through differently cased imports of the same Windows file', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", bump: { hooks: { onProcessPackage: () => {} } } };');
+	const shared = join(root, 'Common.props');
+	await Bun.write(shared, '<Project><PropertyGroup><SharedVersion>1.0.0</SharedVersion></PropertyGroup></Project>');
+	await Bun.write(join(root, '1.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><Import Project="common.props"/><PropertyGroup><PackageId>Z</PackageId><Version>$(SharedVersion)</Version></PropertyGroup></Project>');
+	await Bun.write(join(root, '2.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><Import Project="Common.props"/><PropertyGroup><PackageId>A</PackageId><Version>$(SharedVersion)</Version></PropertyGroup><ItemGroup><ProjectReference Include="1.csproj"/></ItemGroup></Project>');
+	const result = await runCli(root, [
+		'bump',
+		'Z',
+		'patch',
+		'--cascade',
+		'patch',
+	]);
+	expect(result.code, result.stderr).toBe(0);
+	const version = await Bun.$`dotnet msbuild ${join(root, '2.csproj')} -getProperty:PackageVersion -nologo`.quiet().text();
+	expect(version.trim()).toBe('1.0.1');
+}), integrationTestTimeoutMs);
+
+test.concurrent.each(['fixed', 'shared'])('Honors a %s nuspec dependency pin during an exact bump', pin => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const shared = join(root, 'Directory.Build.props');
+	const original = '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>';
+	await Bun.write(shared, original);
+	await Bun.write(join(root, 'Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
+	const app = join(root, 'App.csproj');
+	await Bun.write(app, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><NuspecFile>Shipping.nuspec</NuspecFile><NuspecProperties>lib=Lib;pin=$(LibVersion)</NuspecProperties></PropertyGroup></Project>');
+	const manifest = `<package><metadata><id>Shipping</id><version>1.0</version><authors>Example</authors><description>Example</description>
+		<dependencies><group targetFramework="net8.0"><dependency id="$lib$" version="[${pin === 'fixed' ? '1.0.0' : '$pin$'}]"/></group></dependencies></metadata></package>`;
+	const path = join(root, 'Shipping.nuspec');
+	await Bun.write(path, manifest);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'major',
+		'--exact',
+	]);
+	if (pin === 'fixed') {
+		expect(result.code).toBe(1);
+		expect(result.stderr).toContain('Shipping.nuspec');
+		expect(result.stderr).toContain('Lib');
+		expect(await Bun.file(shared).text()).toBe(original);
+	} else {
+		expect(result.code, result.stderr).toBe(0);
+		const tokens = await Bun.$`dotnet msbuild ${app} -getProperty:NuspecProperties -nologo`.quiet().text();
+		expect(tokens.trim()).toBe('lib=Lib;pin=2.0.0');
+		expect(await Bun.file(path).text()).toBe(manifest);
+	}
+}), integrationTestTimeoutMs);
+
+test.concurrent.each([
+	['1.0', '1.0.1'],
+	['1.02.3.4', '1.2.4'],
+	['1.2.3.4-beta', '1.2.4'],
+])('Patch bumps NuGet PackageVersion %s to %s', (version, expected) => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const path = join(root, 'Lib.csproj');
+	await Bun.write(path, `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>7.0.0</Version><PackageVersion>${version}</PackageVersion></PropertyGroup></Project>`);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'patch',
+	]);
+	expect(result.code, result.stderr).toBe(0);
+	const actual = await Bun.$`dotnet msbuild ${path} -getProperty:PackageVersion -nologo`.quiet().text();
+	expect(actual.trim()).toBe(expected);
+}), integrationTestTimeoutMs);
+
+test.concurrent.each(['[1.0,2.0)', '1.*'])('Rejects a bump outside the consumer range %s before writing', range => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
+	const producer = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>';
+	const consumer = `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Lib" Version="${range}"/></ItemGroup></Project>`;
+	const lib = join(root, 'Lib.csproj');
+	const app = join(root, 'App.csproj');
+	await Bun.write(lib, producer);
+	await Bun.write(app, consumer);
+	const result = await runCli(root, [
+		'bump',
+		'Lib',
+		'major',
+	]);
+	expect(result.code).toBe(1);
+	expect(result.stderr).toContain(range);
+	expect(result.stderr).toContain('2.0.0');
+	expect(await Bun.file(lib).text()).toBe(producer);
+	expect(await Bun.file(app).text()).toBe(consumer);
+}), integrationTestTimeoutMs);
 
 test.concurrent('A non-cascading bump updates only direct consumers', () => withWorkspace(async (root) => {
 	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild" };');
-	const central = '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>';
-	await Bun.write(join(root, 'Lib.csproj'), '<Project/>');
-	await Bun.write(join(root, 'Middle.csproj'), '<Project><ItemGroup><PackageReference Include="Lib" Version="1.0.0"/></ItemGroup></Project>');
-	await Bun.write(join(root, 'app/App.csproj'), '<Project><ItemGroup><ProjectReference Include="../Middle.csproj"/></ItemGroup></Project>');
+	const central = '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>';
+	await Bun.write(join(root, 'Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>');
+	await Bun.write(join(root, 'Middle.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="1.0.0"/></ItemGroup></Project>');
+	await Bun.write(join(root, 'app/App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="../Middle.csproj"/></ItemGroup></Project>');
 	await Bun.write(join(root, 'app/Directory.Packages.props'), central);
+	await Bun.write(join(root, 'Unrelated.csproj'), `<Project Sdk="Microsoft.NET.Sdk">
+		<PropertyGroup><TargetFrameworks>net8.0;net9.0</TargetFrameworks><Major>8</Major><Major Condition="'$(TargetFramework)' == 'net9.0'">9</Major></PropertyGroup>
+		<ItemGroup><PackageReference Include="External" Version="$(Major).0.0"/></ItemGroup></Project>`);
 	const result = await runCli(root, [
 		'bump',
 		'Lib',
@@ -63,7 +260,7 @@ test.concurrent('A non-cascading bump updates only direct consumers', () => with
 	const { data } = JSON.parse(result.stdout) as { data: { packages: { name: string }[] } };
 	expect(data.packages.map(pkg => pkg.name)).toEqual(['Lib', 'Middle']);
 	expect(await Bun.file(join(root, 'app/Directory.Packages.props')).text()).toBe(central);
-}));
+}), integrationTestTimeoutMs);
 
 test.concurrent.each([
 	{
@@ -94,9 +291,9 @@ test.concurrent.each([
 		const props = `<Project><PropertyGroup><${property}>1.0.0</${property}></PropertyGroup></Project>`;
 		const version = inherited ? '' : '<PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup>';
 		const appPath = join(root, 'App/App.csproj');
-		const app = `<Project>${version}<ItemGroup><PackageReference Include="Lib" Version="[1.0.0]"/></ItemGroup></Project>`;
+		const app = `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>${version}<ItemGroup><PackageReference Include="Lib" Version="[1.0.0]"/></ItemGroup></Project>`;
 		const libPath = join(root, 'Lib/Lib.csproj');
-		const lib = `<Project>${version}</Project>`;
+		const lib = `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>${version}</Project>`;
 		await Bun.write(propsPath, props);
 		await Bun.write(appPath, app);
 		await Bun.write(libPath, lib);
@@ -849,8 +1046,8 @@ test.concurrent.each([
 			? '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Lib" Version="[1.0.0,2.0.0)"/></ItemGroup></Project>'
 			: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>';
 		await Bun.write(join(root, sharedPath), shared);
-		await Bun.write(join(root, 'Lib/Lib.csproj'), `<Project><PropertyGroup><Version>${central ? '1.0.0' : '$(LibVersion)'}</Version></PropertyGroup></Project>`);
-		await Bun.write(join(root, 'App/App.csproj'), `<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${central && !nearer ? '' : ' Version="[1.0.0,2.0.0)"'}/></ItemGroup></Project>`);
+		await Bun.write(join(root, 'Lib/Lib.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>${central ? '1.0.0' : '$(LibVersion)'}</Version></PropertyGroup></Project>`);
+		await Bun.write(join(root, 'App/App.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>1.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${central ? '' : ' Version="[1.0.0,2.0.0)"'}/></ItemGroup></Project>`);
 		const cli = startInteractiveCli(root, ['bump', 'Lib']);
 		try {
 			await choosePatch(cli);
@@ -977,7 +1174,7 @@ test.concurrent.each(['utf-16le', 'utf-16be'])(
 			'**/*.csproj',
 		);
 		const raw = `<?xml version="1.0" encoding="${encoding}"?><Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>`;
-		const bytes = Buffer.from(raw, 'utf16le');
+		const bytes = Buffer.from('\uFEFF' + raw, 'utf16le');
 		await Bun.write(join(root, 'Lib/Lib.csproj'), encoding === 'utf-16be' ? bytes.swap16() : bytes);
 		const cli = startInteractiveCli(root, ['bump', 'Lib']);
 		try {

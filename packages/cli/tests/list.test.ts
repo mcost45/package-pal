@@ -15,6 +15,18 @@ const withFixture = (run: (root: string) => Promise<void>) => withWorkspace(asyn
 	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "package-json", packages: "*" };');
 	await run(root);
 });
+
+test('Explains the missing SDK when a workspace selects MSBuild', () => withWorkspace(async (root) => {
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "auto" };');
+	await Bun.write(join(root, 'Library.csproj'), '<Project Sdk="Microsoft.NET.Sdk"/>');
+	const result = await runCli(
+		root,
+		['list', '--json'],
+		{ PATH: root },
+	);
+	expect(result.code).toBe(1);
+	expect((JSON.parse(result.stdout) as { error: string }).error).toContain('requires a compatible .NET SDK');
+}));
 const diamond = async (root: string, deep = false) => {
 	await writePackage(
 		root,
@@ -67,13 +79,13 @@ test.concurrent.each([
 		adapter: 'msbuild',
 		...config,
 	}));
-	await Bun.write(join(root, 'packages/lib/Lib.csproj'), '<Project/>');
-	await Bun.write(join(root, 'examples/Example.csproj'), '<Project/>');
+	await Bun.write(join(root, 'packages/lib/Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>');
+	await Bun.write(join(root, 'examples/Example.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>');
 	const result = await runCli(root, ['list', '--json']);
 	expect(result.code, result.stderr).toBe(0);
 	const { data } = JSON.parse(result.stdout) as { data: { packages: { name: string }[] } };
 	expect(data.packages.map(pkg => pkg.name)).toEqual([...names]);
-}));
+}), integrationTestTimeoutMs);
 
 test.concurrent(
 	'Lists dependencies as a tree through the CLI',

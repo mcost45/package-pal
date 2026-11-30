@@ -1,8 +1,9 @@
 import { join } from 'path';
 
-export const processTimeoutMs = 10000;
+// Includes CLI and SDK startup on smaller runners.
+export const processTimeoutMs = 30000;
 // Watch tests may await startup, a failed cycle, and recovery before cleanup.
-export const integrationTestTimeoutMs = 40000;
+export const integrationTestTimeoutMs = 90000;
 
 export const startProcess = (command: string[], options: {
 	cwd: string;

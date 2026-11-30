@@ -3,6 +3,7 @@ import { styleText } from 'util';
 import {
 	assertDefined,
 	isDefined,
+	noOp,
 	normalisePath,
 	runAsync,
 } from '@package-pal/util';
@@ -24,13 +25,12 @@ import {
 	BumpExecutionError,
 	BumpPhase,
 } from '../types/bump-execution-error.ts';
+import type { PackageVersionWrite } from '../types/package-adapter.ts';
 import type { PackageData } from '../types/package-data.ts';
 import {
 	defaultPackageVersion,
 	getBumpedVersion,
 } from './get-bumped-version.ts';
-
-const dependentWriteConcurrency = 20;
 
 type BumpHookSubprocessOptions = Omit<Parameters<typeof runSubprocess>[0], 'debugName' | 'shellCommand'>;
 
@@ -204,7 +204,7 @@ const createBumpPlan = async (options: BumpPackageVersionOptions) => {
 		const previousVersion = data.version ?? defaultPackageVersion;
 		const bumpType = name === packageName ? type : assertDefined(cascade);
 		const version = getBumpedVersion(
-			previousVersion,
+			data.versionForBump ?? previousVersion,
 			bumpType,
 			preId,
 		);
@@ -226,15 +226,58 @@ const createBumpPlan = async (options: BumpPackageVersionOptions) => {
 			isSourcePackage: name === packageName,
 		};
 	}));
-	await adapter.validateBumpPlan(
-		bumpGroups.flat(),
-		[...packageGraphs.dependencies.values()].map(node => node.packageData),
+	const packageFor = (name: string): PackageData => assertDefined(packageGraphs.dependencies.get(name)).packageData;
+	const referenceWrites = (data: PackageData): Required<PackageVersionWrite>[] => Array.from(
+		references.get(data.name) ?? [],
+		([dependency, version]) => ({
+			data,
+			dependency,
+			version,
+		}),
+	);
+	const hasPackageHooks = [
+		bump.hooks.onBeforeProcessPackage,
+		bump.hooks.onProcessPackage,
+		bump.hooks.onAfterProcessPackage,
+	].some(hook => hook !== noOp);
+	const bumps = bumpGroups.flat();
+	const executionGroups = adapter.prepareBumpStages && !hasPackageHooks ? [bumps] : bumpGroups;
+	const stages = executionGroups.map((group) => {
+		const own = group.map((bump) => {
+			const data = packageFor(bump.name);
+			return [...(cascade ? referenceWrites(data) : []), {
+				...bump,
+				data,
+			}];
+		});
+		// In a non-cascading bump consumers are updated after the producer.
+		const dependents = cascade ? [] : [...references.keys()].map(name => referenceWrites(packageFor(name)));
+		const phases = [own, dependents];
+		return {
+			group,
+			phases,
+			writes: phases.flat(2),
+		};
+	});
+	const packages = [...packageGraphs.dependencies.values()].map(node => node.packageData);
+	const commits = await adapter.prepareBumpStages?.(
+		bumps,
+		packages,
+		stages.map(stage => stage.writes),
+		exact,
+	);
+	if (!commits) await adapter.validateBumpPlan(
+		bumps,
+		packages,
 		references,
+		exact,
 	);
 	return {
 		exact,
 		bumpGroups,
-		references,
+		stages,
+		hasPackageHooks,
+		commits,
 	};
 };
 
@@ -242,11 +285,11 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions, run
 	const {
 		exact,
 		bumpGroups,
-		references,
+		stages,
+		hasPackageHooks,
+		commits,
 	} = await createBumpPlan(options);
 	const {
-		cascade,
-		packageGraphs,
 		adapter,
 		config: {
 			bump,
@@ -256,41 +299,45 @@ export const bumpPackageVersion = async (options: BumpPackageVersionOptions, run
 	const changedPackages = new Set<PackageData>();
 	const attemptedPackages = new Set<string>();
 	let phase: BumpPhase = BumpPhase.Writing;
-	const updateReferences = async (data: PackageData) => {
-		for (const [dependency, version] of references.get(data.name) ?? []) {
-			if (await adapter.bumpDependencyVersion(
-				data,
-				dependency,
-				version,
-				exact,
-				logger,
-			)) changedPackages.add(data);
-		}
-	};
 	try {
-		for (const group of bumpGroups) {
+		for (const [index, {
+			group,
+			phases,
+			writes,
+		}] of stages.entries()) {
 			phase = BumpPhase.Writing;
-			await runAsync(group.map(planned => async () => {
-				const data: PackageData = assertDefined(packageGraphs.dependencies.get(planned.name)).packageData;
-				attemptedPackages.add(data.name);
-				if (cascade) await updateReferences(data);
-				logger.debug(styleText('dim', `Bumping '${data.name}' (${planned.type}): ${planned.previousVersion} → ${planned.version}`));
-				await adapter.bumpOwnVersion(
-					data,
-					planned.version,
-					logger,
-				);
-				data.version = planned.version;
-				changedPackages.add(data);
-			}), dependentWriteConcurrency);
-			if (!cascade) {
-				await runAsync([...references.keys()].map(name => async () => {
-					attemptedPackages.add(name);
-					await updateReferences(assertDefined(packageGraphs.dependencies.get(name)).packageData);
-				}), dependentWriteConcurrency);
+			if (commits) {
+				for (const { data } of writes) attemptedPackages.add(data.name);
+				await assertDefined(commits[index])(logger, data => changedPackages.add(data));
+			} else {
+				for (const entries of phases) await runAsync(entries.map(packageWrites => async () => {
+					for (const write of packageWrites) {
+						const data = write.data;
+						attemptedPackages.add(data.name);
+						if ('dependency' in write) {
+							if (await adapter.bumpDependencyVersion(
+								data,
+								write.dependency,
+								write.version,
+								exact,
+								logger,
+							))
+								changedPackages.add(data);
+						} else {
+							logger.debug(styleText('dim', `Bumping '${data.name}' (${write.type}): ${write.previousVersion} → ${write.version}`));
+							await adapter.bumpOwnVersion(
+								data,
+								write.version,
+								logger,
+							);
+							data.version = write.version;
+							changedPackages.add(data);
+						}
+					}
+				}), 20);
 			}
 			phase = BumpPhase.PackageHooks;
-			if (runHooks) await runBumpPackageHooks(
+			if (runHooks && hasPackageHooks) await runBumpPackageHooks(
 				bump,
 				group,
 				bumpGroups,

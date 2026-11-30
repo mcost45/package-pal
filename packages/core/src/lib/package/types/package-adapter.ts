@@ -3,6 +3,14 @@ import type { Logger } from '../../configuration/types/logger.ts';
 import type { PackageData } from './package-data.ts';
 import { PackageFileEditor } from './package-file-editor.ts';
 
+export interface PackageVersionWrite {
+	data: PackageData;
+	dependency?: string;
+	version: string;
+}
+
+export type CommitBumpStage = (logger: Logger, onChanged: (data: PackageData) => void) => Promise<void>;
+
 export abstract class PackageAdapter {
 	protected readonly editor: PackageFileEditor;
 
@@ -49,9 +57,18 @@ export abstract class PackageAdapter {
 		_bumps: readonly BumpPackage[],
 		_packages: readonly PackageData[],
 		_references?: ReadonlyMap<string, ReadonlyMap<string, string>>,
+		_exact?: boolean,
 	): void | Promise<void> {
 		// Independently stored package versions have no shared-target constraints.
 	}
+
+	/** Returns writers in execution order. The first validates the complete plan before writing. */
+	prepareBumpStages?(
+		bumps: readonly BumpPackage[],
+		packages: readonly PackageData[],
+		stages: readonly (readonly PackageVersionWrite[])[],
+		exact: boolean,
+	): Promise<CommitBumpStage[]>;
 
 	/**
 	 * Bumps a package's own version in its manifest.

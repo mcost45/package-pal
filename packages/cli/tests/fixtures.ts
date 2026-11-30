@@ -51,6 +51,7 @@ export const withWorkspace = async (run: (root: string) => Promise<void>) => {
 
 // Use cmd/sh for general CLI fixtures so installed shells and user profiles do
 // not affect startup cost or command syntax. shell.test.ts covers each shell.
+const dotnet = Bun.which('dotnet');
 export const cliEnvironment: Record<string, string | undefined> = {
 	BASH_VERSION: undefined,
 	ZSH_VERSION: undefined,
@@ -58,7 +59,11 @@ export const cliEnvironment: Record<string, string | undefined> = {
 	MSYSTEM: undefined,
 	MINGW_PREFIX: undefined,
 	...(process.platform === 'win32'
-		? { PATH: [dirname(process.execPath), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(delimiter) }
+		? { PATH: [
+				dirname(process.execPath),
+				...(dotnet ? [dirname(dotnet)] : []),
+				join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'),
+			].join(delimiter) }
 		: { SHELL: '/bin/sh' }),
 };
 

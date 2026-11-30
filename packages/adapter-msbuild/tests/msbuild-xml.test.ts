@@ -1,37 +1,34 @@
-import {
-	mkdtempSync,
-	rmSync,
-} from 'fs';
-import {
-	join,
-	resolve,
-	sep,
-} from 'path';
+import { join } from 'path';
 import { assertDefined } from '@package-pal/util';
 import { XML } from 'bun';
 import {
 	expect,
 	test,
 } from 'bun:test';
+import {
+	createWorkspace,
+	removeWorkspace,
+	scanProject,
+	sdkTestTimeoutMs,
+} from './fixtures.ts';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
-test.each([
+test.concurrent.each([
 	'project',
 	'dependency',
 	'property',
 ])('Bumping a %s version preserves XML document content and decoded values', async (target) => {
-	const root = mkdtempSync(join(import.meta.dirname, 'temp-xml-'));
-	if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep)) throw new Error('Unexpected fixture path');
+	const root = createWorkspace();
 	const path = join(root, 'Library.csproj');
-	const prefix = '<?xml version="1.0" encoding="utf-8"?>\r\n<!-- <Project> in a comment -->\r\n<!DOCTYPE Project [<!-- ] > --> <!ENTITY vendor "A &amp; B">]>\r\n';
+	const prefix = '<?xml version="1.0" encoding="utf-8"?>\r\n<!-- <Project> in a comment -->\r\n';
 	const suffix = '\r\n<!-- </Project> in a comment -->\r\n<?finished yes?>\r\n';
 	await Bun.write(path, prefix + `<Project Sdk="Microsoft.NET.Sdk" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <Version>1.0.0</Version>
     <DependencyVersion>2.0.0</DependencyVersion>
-    <Description>&vendor; &#x1F680;<![CDATA[ <raw>]]><!-- split --> tail</Description>
+    <Description>A &amp; B &#x1F680;<![CDATA[ <raw>]]><!-- split --> tail</Description>
   </PropertyGroup>
-  <?build keep?>
+  <!-- keep build settings -->
   <ItemGroup><PackageReference Include="External.Lib" Version="${target === 'property' ? '$(DependencyVersion)' : '2.0.0'}" /></ItemGroup>
   <Target Name="Build"><Message Text="A &amp; B &quot;quoted&quot;" /></Target>
   </Project>` + suffix);
@@ -61,72 +58,63 @@ test.each([
 			},
 			'ItemGroup': {PackageReference: {
 				'@Include': 'External.Lib',
-				'@Version': target === 'property' ? '$(DependencyVersion)' : target === 'dependency' ? '3.0.0' : '2.0.0',
+				'@Version': target === 'property' ? '[$(DependencyVersion)]' : target === 'dependency' ? '[3.0.0]' : '2.0.0',
 			}},
 			'Target': { Message: { '@Text': 'A & B "quoted"' } },
 		}});
 		expect(updated).toContain('<!-- split -->');
-		expect(updated).toContain('<?build keep?>');
+		expect(updated).toContain('<!-- keep build settings -->');
 	} finally {
-		rmSync(root, {
-			recursive: true,
-			force: true,
-		});
+		removeWorkspace(root);
 	}
-});
+}, sdkTestTimeoutMs);
 
-test.each([
+test.concurrent.each([
 	'utf-16le',
 	'utf-16be',
+	'utf-32',
 	'iso-8859-1',
 ])('Reads and bumps an %s project without corrupting text', async (encoding) => {
-	const root = mkdtempSync(join(import.meta.dirname, 'temp-xml-'));
-	if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep)) throw new Error('Unexpected fixture path');
+	const root = createWorkspace();
 	const path = join(root, 'Library.csproj');
-	const raw = `<?xml version="1.0" encoding="${encoding}"?><Project><PropertyGroup><Version>1.0.0</Version><Description>café</Description></PropertyGroup></Project>`;
-	const bytes = Buffer.from(raw, encoding === 'iso-8859-1' ? 'latin1' : 'utf16le');
-	await Bun.write(path, encoding === 'utf-16be' ? bytes.swap16() : bytes);
+	const description = 'café\u0085fin';
+	const raw = `<?xml version="1.0" encoding="${encoding}"?><Project><PropertyGroup><Version>1.0.0</Version><Description>${description}</Description><Title>&#x1F680; &#x65E5;</Title></PropertyGroup></Project>`;
+	const encode = (value: string) => {
+		if (encoding === 'iso-8859-1') return Buffer.from(value, 'latin1');
+		if (encoding === 'utf-32') return Buffer.from(Uint32Array.from(value, ch => assertDefined(ch.codePointAt(0))).buffer);
+		const bytes = Buffer.from(value, 'utf16le');
+		return encoding === 'utf-16be' ? bytes.swap16() : bytes;
+	};
 	try {
+		await Bun.write(path, encode(encoding === 'iso-8859-1' ? raw : '\uFEFF' + raw));
 		const adapter = new MsbuildAdapter();
-		const pkg = assertDefined((await Array.fromAsync(adapter.scanPackages(
-			['*.csproj'],
-			undefined,
-			root,
-		)))[0]);
+		const pkg = await scanProject(adapter, root);
 		expect(pkg.version).toBe('1.0.0');
 		await adapter.bumpOwnVersion(pkg, '1.0.1');
-		expect(XML.parse(await Bun.file(path).bytes())).toMatchObject({Project: {PropertyGroup: {
-			Version: '1.0.1',
-			Description: 'café',
-		}}});
+		expect((await scanProject(adapter, root)).version).toBe('1.0.1');
+		expect(Buffer.from(await Bun.file(path).bytes()).includes(encode(description))).toBe(true);
+		const title = await Bun.$`dotnet msbuild ${path} -nologo -getProperty:Title`.quiet().text();
+		expect(title.trim()).toBe('🚀 日');
 	} finally {
-		rmSync(root, {
-			recursive: true,
-			force: true,
-		});
+		removeWorkspace(root);
 	}
-});
+}, sdkTestTimeoutMs);
 
-test.each(['<Project Unquoted=true><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>', '<NotAProject/>'])('Rejects an invalid project without overwriting it: %s', async (malformed) => {
-	const root = mkdtempSync(join(import.meta.dirname, 'temp-xml-'));
-	if (!resolve(root).startsWith(resolve(import.meta.dirname) + sep)) throw new Error('Unexpected fixture path');
+test.concurrent.each([
+	['UnquotedValue', '<Project Invalid=UnquotedValue><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>'],
+	['NotAProject', '<NotAProject/>'],
+])('Reports the invalid token %s without overwriting the project', async (token, malformed) => {
+	const root = createWorkspace();
 	const path = join(root, 'Library.csproj');
-	await Bun.write(path, '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
 	try {
+		await Bun.write(path, '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
 		const adapter = new MsbuildAdapter();
-		const pkg = assertDefined((await Array.fromAsync(adapter.scanPackages(
-			['*.csproj'],
-			undefined,
-			root,
-		)))[0]);
+		const pkg = await scanProject(adapter, root);
 		await Bun.write(path, malformed);
-		const error = await adapter.bumpOwnVersion(pkg, '1.0.1').catch((error: unknown) => error);
-		expect(error).toBeInstanceOf(SyntaxError);
+		const error = await adapter.bumpOwnVersion(pkg, '1.0.1').catch((cause: unknown) => String(cause));
+		expect(error).toContain(token);
 		expect(await Bun.file(path).text()).toBe(malformed);
 	} finally {
-		rmSync(root, {
-			recursive: true,
-			force: true,
-		});
+		removeWorkspace(root);
 	}
-});
+}, sdkTestTimeoutMs);

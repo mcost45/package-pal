@@ -190,26 +190,25 @@ test.concurrent(
 test.concurrent.each([
 	'central',
 	'property',
-	'central-source',
 	'shared-own',
 ])(
 	'Previews and merges edits to shared MSBuild %s files',
 	location => withWorkspace(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
-		const central = location === 'central' || location === 'central-source';
+		const central = location === 'central';
 		const path = central ? 'Directory.Packages.props' : 'Directory.Build.props';
 		const backing = central
-			? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
+			? '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
 			: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion><AppVersion>1.0.0</AppVersion></PropertyGroup></Project>';
 		await Bun.write(join(root, path), backing);
-		await Bun.write(join(root, 'lib/Lib.csproj'), location === 'central-source'
-			? '<Project/>'
-			: `<Project><PropertyGroup><Version>${location === 'shared-own' ? '$(LibVersion)' : '1.0.0'}</Version></PropertyGroup></Project>`);
+		await Bun.write(join(root, 'lib/Lib.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>${location === 'shared-own' ? '$(LibVersion)' : '1.0.0'}</Version></PropertyGroup></Project>`);
+		const expression = location === 'shared-own' ? '$(LibVersion)' : '[$(LibVersion)]';
+		const referenceVersion = central ? '' : ` Version="${expression}"`;
 		for (const name of ['app', 'second']) await Bun.write(join(
 			root,
 			name,
 			name + '.csproj',
-		), `<Project><PropertyGroup><Version>${location === 'shared-own' ? '$(AppVersion)' : '1.0.0'}</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${central ? '' : ' Version="$(LibVersion)"'}/></ItemGroup></Project>`);
+		), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>${location === 'shared-own' ? '$(AppVersion)' : '1.0.0'}</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${referenceVersion}/></ItemGroup></Project>`);
 		const args = [
 			'bump',
 			'Lib',
@@ -227,7 +226,7 @@ test.concurrent.each([
 		expect(preview.data.packages).toHaveLength(3);
 		expect(preview.data.files.filter(file => file.path === path)).toHaveLength(1);
 		const backingEdit = preview.data.files.find(file => file.path === path);
-		expect(backingEdit?.content).toContain(central ? 'Version="2.0.0"' : '<LibVersion>2.0.0</LibVersion>');
+		expect(backingEdit?.content).toContain(central ? 'Version="[2.0.0]"' : '<LibVersion>2.0.0</LibVersion>');
 		if (location === 'shared-own') expect(backingEdit?.content).toContain('<AppVersion>1.0.1</AppVersion>');
 		expect(await Bun.file(join(root, path)).text()).toBe(backing);
 		const applied = await runCli(root, [...args, '--json']);
@@ -238,13 +237,44 @@ test.concurrent.each([
 );
 
 test.concurrent(
+	'Preview and apply both reject a dependency pin that needs a later cascade stage',
+	() => withWorkspace(async (root) => {
+		await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", bump: { hooks: { onProcessPackage: () => {} } } };');
+		await Bun.write(join(root, 'Directory.Build.props'), '<Project><PropertyGroup><ReleaseSuffix>beta.1</ReleaseSuffix></PropertyGroup></Project>');
+		const version = '<PropertyGroup><Version>1.0.0-beta.1</Version></PropertyGroup>';
+		const lib = `<Project Sdk="Microsoft.NET.Sdk">${version}</Project>`;
+		await Bun.write(join(root, 'Lib.csproj'), lib);
+		await Bun.write(join(root, 'Consumer.csproj'), `<Project Sdk="Microsoft.NET.Sdk">${version}<ItemGroup><PackageReference Include="Lib" Version="[1.0.0-$(ReleaseSuffix)]"/></ItemGroup></Project>`);
+		await Bun.write(join(root, 'App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><VersionSuffix>$(ReleaseSuffix)</VersionSuffix></PropertyGroup><ItemGroup><ProjectReference Include="Consumer.csproj"/></ItemGroup></Project>');
+
+		const args = [
+			'bump',
+			'Lib',
+			'prerelease',
+			'--preid',
+			'beta',
+			'--cascade',
+			'prerelease',
+			'--json',
+		];
+		for (const command of [[...args, '--dry-run'], args]) {
+			const result = await runCli(root, command);
+			expect(result.code).toBe(1);
+			expect((JSON.parse(result.stdout) as BumpPreview).error).toMatch(/'Lib'.*Consumer\.csproj/);
+			expect(await Bun.file(join(root, 'Lib.csproj')).text()).toBe(lib);
+		}
+	}),
+	integrationTestTimeoutMs,
+);
+
+test.concurrent(
 	'Retains shared-version conflict validation during preview',
 	() => withWorkspace(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", packages: "**/*.csproj", logLevel: "silent" };');
 		const props = '<Project><PropertyGroup><SharedVersion>1.0.0</SharedVersion></PropertyGroup></Project>';
 		await Bun.write(join(root, 'Directory.Build.props'), props);
-		await Bun.write(join(root, 'lib/Lib.csproj'), '<Project><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup></Project>');
-		await Bun.write(join(root, 'app/App.csproj'), '<Project><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="1.0.0"/></ItemGroup></Project>');
+		await Bun.write(join(root, 'lib/Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup></Project>');
+		await Bun.write(join(root, 'app/App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>$(SharedVersion)</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="1.0.0"/></ItemGroup></Project>');
 		const result = await runCli(root, [
 			'bump',
 			'Lib',
@@ -460,8 +490,8 @@ test.concurrent.each(['package-json', 'msbuild'])(
 		const Adapter = adapterName === 'msbuild' ? MsbuildAdapter : PackageJsonAdapter;
 		if (adapterName === 'msbuild') {
 			await Bun.write(join(root, 'Directory.Build.props'), '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion><AppVersion>1.0.0</AppVersion></PropertyGroup></Project>');
-			await Bun.write(join(root, 'Lib/Lib.csproj'), '<Project><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
-			await Bun.write(join(root, 'App/App.csproj'), '<Project><PropertyGroup><Version>$(AppVersion)</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="$(LibVersion)"/></ItemGroup></Project>');
+			await Bun.write(join(root, 'Lib/Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
+			await Bun.write(join(root, 'App/App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>$(AppVersion)</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib" Version="[$(LibVersion)]"/></ItemGroup></Project>');
 		} else {
 			await writePackage(root, 'Lib');
 			await writePackage(

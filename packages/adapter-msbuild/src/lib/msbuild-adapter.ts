@@ -1,442 +1,460 @@
-import { resolve } from 'path';
-import { styleText } from 'util';
+import { stat } from 'node:fs/promises';
+import {
+	basename,
+	dirname,
+	resolve,
+} from 'node:path';
+import {
+	PackageAdapter,
+	PackageFileMode,
+	scanPackagePaths,
+} from '@package-pal/core';
 import type {
 	BumpPackage,
+	CommitBumpStage,
 	Logger,
 	PackageData,
 	PackageFileEditor,
-} from '@package-pal/core';
-import {
-	defaultPackageVersion,
-	PackageAdapter,
-	scanPackagePaths,
+	PackageVersionWrite,
 } from '@package-pal/core';
 import {
 	assertDefined,
-	normalisePath,
-	runAsync,
+	getCachedPromise,
 	KeyedTaskQueue,
+	normalisePath,
 } from '@package-pal/util';
-import {
-	bumpMsbuildReferenceVersion,
-	getUpdatedReferenceVersion,
-} from './functions/bump-msbuild-reference-version.ts';
-import { collectPropertiesFromDom } from './functions/collect-properties.ts';
-import { findCpmFile } from './functions/find-cpm-file.ts';
-import { findAndParsePropertyFilesUpward } from './functions/find-property-files.ts';
-import {
-	centralVersionInfo,
-	parseMsbuild,
-	readReferences,
-	referenceSources,
-} from './functions/parse-msbuild.ts';
-import { parseSln } from './functions/parse-sln.ts';
-import { processAndYieldProjects } from './functions/process-and-yield-projects.ts';
-import { updateMsbuildProperty } from './functions/update-msbuild-property.ts';
-import {
-	parseProject,
-	decodeXml,
-} from './functions/xml.ts';
-import {
-	type MsbuildMetadata,
-	type MsbuildProperty,
-	type PackageVersionSource,
-	getMsbuildMetadata,
-	MsbuildScanContext,
-} from './types/msbuild-scan-context.ts';
-import { PackageVersionSourceType } from './types/package-version-source-type.ts';
+import { MsbuildHost } from './host.ts';
+import type {
+	EditRequest,
+	EditStep,
+	EvaluatedPackage,
+	EditResult,
+	WorkspacePlan,
+	Source,
+} from './host.ts';
 
-const propertyDiscoveryConcurrency = 16;
-
-interface VersionEdit {
-	source: PackageVersionSource;
-	value: string;
+interface Metadata {
+	root: string;
+	solutions: string[];
+	membership: WorkspacePlan['solutions'];
+	encoding: string;
+	own: Source[];
+	references: Map<string, Source[]>;
 }
 
-const ownVersionEdits = (metadata: MsbuildMetadata, version: string): VersionEdit[] => {
-	const suffix = metadata.versionSuffix;
-	if (!suffix) return [{
-		source: metadata.versionSource,
-		value: version,
-	}];
-	const dash = version.indexOf('-');
-	return [
-		{
-			source: metadata.versionSource,
-			value: dash < 0 ? version : version.slice(0, dash),
-		},
-		{
-			source: suffix,
-			value: dash < 0 ? '' : version.slice(dash + 1),
-		},
-	];
-};
+type Operation = ReturnType<typeof planWrite>;
 
-const storageKey = (source: PackageVersionSource) => JSON.stringify([
-	source.type,
-	normalisePath(resolve(source.filePath)),
-	source.name.toLowerCase(),
-]);
+// Preserve existing brackets. For a new pin, wrap the reference expression so
+// a shared property can still supply an ordinary package version.
+function pinTarget(source: Source, exact: boolean) {
+	if (!source.range || source.wrapped) return;
+	if (source.range === 'pin') return source;
+	if (exact) return source.expression ?? source;
+}
+
+function planWrite({
+	data,
+	dependency,
+	version,
+}: PackageVersionWrite, info: Metadata, exact: boolean) {
+	const sources = dependency === undefined ? info.own : info.references.get(dependency.toLowerCase()) ?? [];
+	const path = resolve(data.path);
+	const inputs = new Map([[path, info.encoding]]);
+	const edits = Object.create(null) as EditStep['edits'];
+	const add = (source: Source, value: string) => {
+		const previous = edits[source.key];
+		if (previous && previous.value !== value)
+			throw new Error(`Conflicting edits to '${source.name}' in '${source.path}'.`);
+		edits[source.key] = {
+			before: source.value,
+			value,
+		};
+		inputs.set(source.path, source.encoding);
+	};
+	const dash = version.indexOf('-');
+	for (const source of sources) {
+		const pin = pinTarget(source, exact);
+		let value = version;
+		if (pin === source) value = `[${version}]`;
+		else if (source.range === 'range' && !exact) value = source.value;
+		else if (source.part === 'prefix' && dash >= 0) value = version.slice(0, dash);
+		else if (source.part === 'suffix') value = dash >= 0 ? version.slice(dash + 1) : '';
+		add(source, value);
+		const expression = source.expression;
+		if (expression) add(expression, pin === expression ? `[${expression.value}]` : expression.value);
+	}
+	const step: EditStep = {
+		path,
+		solutions: info.solutions,
+		dependency,
+		version,
+		edits,
+	};
+	return {
+		data,
+		root: info.root,
+		exact,
+		sources,
+		inputs,
+		step,
+	};
+}
+
+const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
+
+function metadata(pkg: EvaluatedPackage, root: string, membership: WorkspacePlan['solutions']): Metadata {
+	return {
+		root,
+		membership,
+		solutions: pkg.solutions,
+		encoding: pkg.encoding,
+		own: pkg.own,
+		references: new Map(Object.entries(pkg.references).map(([id, sources]) => [id.toLowerCase(), sources])),
+	};
+}
 
 export class MsbuildAdapter extends PackageAdapter {
-	readonly name = 'msbuild' as const;
-	readonly manifestPattern = '*.*proj' as const;
+	readonly name = 'msbuild';
+	readonly manifestPattern = '*.*proj';
 	readonly defaultPatterns = [
 		'**/*.sln',
 		'**/*.slnx',
 		'**/*.*proj',
 	];
 
-	private readonly fileMutexes = new KeyedTaskQueue<string>();
+	private readonly hosts = new Map<string, Promise<MsbuildHost>>();
+	private readonly edits = new KeyedTaskQueue<string>();
 
-	override createPreview(editor: PackageFileEditor): MsbuildAdapter {
-		return new MsbuildAdapter(editor);
+	override createPreview(editor: PackageFileEditor) {
+		const preview = new MsbuildAdapter(editor);
+		for (const [root, host] of this.hosts) preview.hosts.set(root, host);
+		return preview;
 	}
 
-	async detect(cwd: string): Promise<boolean> {
-		try {
-			const scanPatterns = [
-				'*.sln',
-				'*/*.sln',
-				'*.slnx',
-				'*/*.slnx',
-				this.manifestPattern,
-				`*/${this.manifestPattern}`,
-			];
-
-			for (const pattern of scanPatterns) {
-				const glob = new Bun.Glob(pattern);
-				for await (const _ of glob.scan({ cwd })) {
-					return true;
-				}
-			}
-
-			return false;
-		} catch {
-			return false;
-		}
+	async detect(cwd: string) {
+		for (const pattern of [
+			'*.{sln,slnx}',
+			'*/*.{sln,slnx}',
+			this.manifestPattern,
+			`*/${this.manifestPattern}`,
+		])
+			for await (const _ of new Bun.Glob(pattern).scan({ cwd })) return true;
+		return false;
 	}
 
-	async* scanPackages(
-		patterns: string[],
-		logger?: Logger,
-		cwd?: string,
-	): AsyncIterable<PackageData> {
-		const context = new MsbuildScanContext();
-
-		const discoveredPaths: string[] = [];
-		for await (const path of scanPackagePaths(patterns, cwd)) {
-			discoveredPaths.push(path);
-		}
-
-		const localSolutionProjectsCache = new Map<string, string[]>();
-		const projectPropertyPromises = new Map<string, Promise<void>>();
-		const loadProjectProperties = (path: string) => {
-			const normalisedPath = normalisePath(path);
-			const cached = projectPropertyPromises.get(normalisedPath);
-			if (cached) return cached;
-
-			const propertyMap = new Map<
-				string,
-				{
-					value: string;
-					filePath: string;
-				}
-			>();
-			context.projectProperties.set(normalisedPath, propertyMap);
-			const promise = findAndParsePropertyFilesUpward(
-				path,
-				propertyMap,
-				context.directoryFiles,
-				context.propertyFiles,
-			);
-			projectPropertyPromises.set(normalisedPath, promise);
-			return promise;
-		};
-
-		// Discover and parse all property files first (concurrently)
-		const propertyTasks = discoveredPaths.map(path => async () => {
-			const lowerPath = path.toLowerCase();
-			if (lowerPath.endsWith('.sln') || lowerPath.endsWith('.slnx')) {
-				logger?.debug(styleText('dim', `Parsing solution file '${path}'...`));
-				const slnProjects = await parseSln([path], logger);
-				localSolutionProjectsCache.set(path, slnProjects);
-				for (const proj of slnProjects) {
-					await loadProjectProperties(proj);
-				}
-				return;
-			}
-			if (!lowerPath.endsWith('proj')) return;
-			await loadProjectProperties(path);
-		});
-
-		await runAsync(propertyTasks, propertyDiscoveryConcurrency);
-
-		for (const path of discoveredPaths) {
-			const lowerPath = path.toLowerCase();
-			if (lowerPath.endsWith('.sln') || lowerPath.endsWith('.slnx')) {
-				logger?.debug(styleText('dim', `Retrieving cached projects for solution file '${path}'...`));
-				const slnProjects = localSolutionProjectsCache.get(path) ?? [];
-				yield* processAndYieldProjects(
-					slnProjects,
-					context,
-					logger,
-				);
-				continue;
-			}
-			if (lowerPath.endsWith('proj')) {
-				yield* processAndYieldProjects(
-					[path],
-					context,
-					logger,
-				);
-				continue;
-			}
-			// Backward compatibility for directory paths like packages/*
-			const glob = new Bun.Glob(this.manifestPattern);
-			const matchedPaths: string[] = [];
-			for await (const manifestPath of glob.scan({
-				cwd: path,
-				absolute: true,
-			})) {
-				matchedPaths.push(manifestPath);
-			}
-			if (!matchedPaths.length) continue;
-
-			const compatTasks = matchedPaths.map(path => () => loadProjectProperties(path));
-			await runAsync(compatTasks, propertyDiscoveryConcurrency);
-			yield* processAndYieldProjects(
-				matchedPaths,
-				context,
-				logger,
-			);
-		}
-	}
-
-	private async metadataFor(data: PackageData): Promise<MsbuildMetadata> {
-		const existing = getMsbuildMetadata(data);
-		if (existing?.references instanceof Map) return existing;
-		const context = new MsbuildScanContext();
-		const properties = new Map<string, MsbuildProperty>();
-		context.projectProperties.set(normalisePath(data.path), properties);
-		await findAndParsePropertyFilesUpward(
-			data.path,
-			properties,
-			context.directoryFiles,
-			context.propertyFiles,
+	private host(root: string, refresh = false) {
+		if (refresh) this.hosts.delete(root);
+		return getCachedPromise(
+			this.hosts,
+			root,
+			() => MsbuildHost.open(root),
 		);
-		const raw = await this.editor.read(data.path, decodeXml);
-		const parsed = parseMsbuild(
-			data.path,
-			raw,
-			parseProject(raw),
-			context,
+	}
+
+	async* scanPackages(patterns: string[], logger?: Logger, cwd = process.cwd()): AsyncIterable<PackageData> {
+		const root = resolve(cwd);
+		const paths = new Set<string>();
+		for await (const path of scanPackagePaths(patterns, root)) {
+			if (/\.(?:slnx?|\w*proj)$/i.test(path)) paths.add(resolve(path));
+			else if ((await stat(path)).isDirectory()) {
+				for await (const project of new Bun.Glob(this.manifestPattern).scan({
+					cwd: path,
+					absolute: true,
+				}))
+					paths.add(resolve(project));
+			}
+		}
+		if (!paths.size) return;
+		const host = await this.host(root, true);
+		logger?.debug(`Evaluating ${String(paths.size)} MSBuild workspace inputs.`);
+		const {
+			packages,
+			solutions,
+			warnings,
+		} = await host.scan([...paths]);
+		for (const warning of warnings) logger?.warn(warning);
+		for (const pkg of packages) {
+			yield {
+				name: pkg.name,
+				path: normalisePath(pkg.path),
+				dir: basename(dirname(pkg.path)),
+				version: pkg.version || undefined,
+				...(pkg.versionForBump && { versionForBump: pkg.versionForBump }),
+				rawContent: pkg.rawContent,
+				localDependencies: pkg.localDependencies,
+				adapterData: metadata(
+					pkg,
+					root,
+					solutions,
+				),
+			};
+		}
+	}
+
+	private async metadataFor(data: PackageData) {
+		const existing = data.adapterData as Metadata | undefined;
+		if (existing?.references instanceof Map && Array.isArray(existing.solutions)) return existing;
+		const root = dirname(resolve(data.path));
+		const host = await this.host(root);
+		const {
+			packages: [pkg],
+			solutions,
+		} = await host.scan([resolve(data.path)]);
+		if (!pkg) throw new Error(`No MSBuild project found at '${data.path}'.`);
+		return data.adapterData = metadata(
+			pkg,
+			root,
+			solutions,
 		);
-		const metadata = assertDefined(getMsbuildMetadata(parsed));
-		data.adapterData = metadata;
-		return metadata;
+	}
+
+	private async operations(writes: readonly PackageVersionWrite[], exact: boolean) {
+		const edits: Operation[] = [];
+		for (const write of writes) edits.push(planWrite(
+			write,
+			await this.metadataFor(write.data),
+			exact,
+		));
+		return Map.groupBy(edits, edit => edit.root);
+	}
+
+	private async goals(bumps: readonly BumpPackage[], packages: readonly PackageData[]) {
+		const planned = new Map(bumps.map(bump => [bump.name, bump.version]));
+		const plans = new Map<string, WorkspacePlan>();
+		const memberships = new Set<WorkspacePlan['solutions']>();
+		for (const data of packages) {
+			const info = await this.metadataFor(data);
+			const version = planned.get(data.name);
+			const plan: WorkspacePlan = plans.get(info.root) ?? {
+				packages: [],
+				solutions: {},
+			};
+			if (!memberships.has(info.membership)) {
+				Object.assign(plan.solutions, info.membership);
+				memberships.add(info.membership);
+			}
+			plan.packages.push({
+				path: resolve(data.path),
+				solutions: info.solutions,
+				name: data.name,
+				version: version ?? data.version ?? '',
+			});
+			plans.set(info.root, plan);
+		}
+		return plans;
 	}
 
 	override async validateBumpPlan(
 		bumps: readonly BumpPackage[],
 		packages: readonly PackageData[],
 		references: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(),
-	): Promise<void> {
-		const planned = new Map(bumps.map(bump => [bump.name, bump.version]));
-		const targets = new Map<string, {
-			owner: string;
-			value: string;
-		}>();
-		const uses: {
-			owner: string;
-			edit: VersionEdit;
-		}[] = [];
-		const record = (owner: string, edit: VersionEdit, writing: boolean) => {
-			const {
-				source,
-				value,
-			} = edit;
-			if (source.type === PackageVersionSourceType.Unresolved) return;
-			const key = storageKey(source);
-			uses.push({
-				owner,
-				edit,
+		exact = false,
+	) {
+		const byName = new Map(packages.map(data => [data.name, data]));
+		const writes: PackageVersionWrite[] = bumps.map(({
+			name,
+			version,
+		}) => ({
+			data: assertDefined(byName.get(name)),
+			version,
+		}));
+		for (const [name, deps] of references)
+			for (const [dependency, version] of deps) writes.push({
+				data: assertDefined(byName.get(name)),
+				dependency,
+				version,
 			});
-			if (writing) targets.set(key, {
-				owner,
-				value,
+		const goals = await this.goals(bumps, packages);
+		for (const [root, edits] of await this.operations(writes, exact)) {
+			const host = await this.host(root);
+			await host.evaluateEdits({
+				plan: assertDefined(goals.get(root)),
+				steps: edits.map(edit => edit.step),
 			});
-		};
-		for (const data of packages) {
-			const metadata = await this.metadataFor(data);
-			const version = planned.get(data.name);
-			for (const edit of ownVersionEdits(metadata, version ?? data.version ?? defaultPackageVersion)) {
-				if (version && edit.source.type === PackageVersionSourceType.Unresolved)
-					throw new Error(`Cannot resolve version expression '${edit.source.value}' in '${data.path}'.`);
-				record(
-					data.name,
-					edit,
-					version !== undefined,
-				);
-			}
-			for (const [name, sources] of metadata.references) {
-				const next = references.get(data.name)?.get(name);
-				for (const source of sources) {
-					// Literal reference declarations are package-specific. Only properties can alias other names.
-					if (source.type !== PackageVersionSourceType.Property) continue;
-					record(
-						`${data.name}'s reference to ${name}`,
-						{
-							source,
-							value: next ?? source.value,
-						},
-						next !== undefined,
-					);
-				}
-			}
-		}
-		for (const {
-			owner,
-			edit: {
-				source,
-				value,
-			},
-		} of uses) {
-			const target = targets.get(storageKey(source));
-			if (target && target.value !== value)
-				throw new Error(`Cannot bump '${target.owner}' to '${target.value}': MSBuild property '${source.name}' in '${source.filePath}' also controls '${owner}', which requires '${value}'.`);
 		}
 	}
 
-	async bumpOwnVersion(data: PackageData, version: string, logger?: Logger): Promise<void> {
-		const metadata = await this.metadataFor(data);
-		const edits = ownVersionEdits(metadata, version);
-		for (const { source } of edits)
-			if (source.type === PackageVersionSourceType.Unresolved)
-				throw new Error(`Cannot resolve version expression '${source.value}'.`);
-		await this.applyEdits(
-			data,
-			edits,
-			{ kind: 'own' },
-			logger,
-		);
-		data.version = version;
-	}
-
-	async bumpDependencyVersion(
-		data: PackageData,
-		dependency: string,
-		version: string,
+	override async prepareBumpStages(
+		bumps: readonly BumpPackage[],
+		packages: readonly PackageData[],
+		stages: readonly (readonly PackageVersionWrite[])[],
 		exact: boolean,
-		logger?: Logger,
-	): Promise<boolean> {
-		const metadata = await this.metadataFor(data);
-		const sources = metadata.references.get(dependency) ?? [];
-		// A bump hook or an editor may have redirected this reference since the workspace scan.
-		const project = parseProject(await this.editor.readForParsing(data.path, decodeXml));
-		const projectPath = normalisePath(data.path);
-		const properties = new Map(metadata.properties.entries().filter(([, prop]) => prop.filePath !== projectPath));
-		collectPropertiesFromDom(
-			project,
-			projectPath,
-			properties,
-		);
-		const centralPath = findCpmFile(data.path);
-		const central = centralPath ? centralVersionInfo(parseProject(await this.editor.readForParsing(centralPath, decodeXml)), centralPath) : undefined;
-		const current = referenceSources(
-			dependency,
-			readReferences(project).get(dependency),
-			data.path,
-			central,
-			properties,
-		);
-		const plannedTargets = new Set(sources.map(storageKey));
-		const currentTargets = new Set(current.map(storageKey));
-		if (currentTargets.size !== plannedTargets.size || !currentTargets.isSubsetOf(plannedTargets))
-			throw new Error(`The reference to '${dependency}' in '${data.path}' changed since the scan. Rescan the workspace before bumping.`);
-		return this.applyEdits(
-			data,
-			sources.map(source => ({
-				source,
-				value: version,
-			})),
+	): Promise<CommitBumpStage[]> {
+		const goals = await this.goals(bumps, packages);
+		const operations = await Promise.all(stages.map(writes => this.operations([
+			// A consumer's version can supply a computed PackageReference in the same stage.
+			...writes.filter(write => write.dependency === undefined),
+			...writes.filter(write => write.dependency !== undefined),
+		], exact)));
+		const workspaces = Array.from(goals, ([root, plan]) => {
+			const groups = operations.map(stage => stage.get(root) ?? []);
+			const steps = groups.flatMap(group => group.map(edit => edit.step));
+			return {
+				root,
+				plan,
+				groups,
+				steps,
+			};
+		});
+		return stages.map((_, index) => async (logger, onChanged) => {
+			// A plan spanning independent workspace roots must pass preflight in all of them before writing.
+			if (index === 0 && workspaces.length > 1)
+				for (const workspace of workspaces) {
+					const host = await this.host(workspace.root);
+					await host.evaluateEdits({
+						plan: workspace.plan,
+						steps: workspace.steps,
+					});
+				}
+			for (const workspace of workspaces) {
+				const edits = assertDefined(workspace.groups[index]);
+				const validate = index === 0 && workspaces.length === 1;
+				if (!validate && !edits.length) continue;
+				const request: EditRequest = validate
+					? {
+							plan: workspace.plan,
+							steps: workspace.steps,
+							stageLength: edits.length,
+						}
+					: {
+							steps: edits.map(edit => edit.step),
+							usePlannedValues: index > 0,
+						};
+				await this.edits.run(workspace.root, () => this.writeStage(
+					workspace.root,
+					edits,
+					logger,
+					onChanged,
+					request,
+				));
+			}
+		});
+	}
+
+	async bumpOwnVersion(data: PackageData, version: string, logger?: Logger) {
+		await this.update(
 			{
-				kind: 'reference',
-				exact,
+				data,
+				version,
 			},
+			false,
 			logger,
 		);
 	}
 
-	private async applyEdits(
-		data: PackageData,
-		edits: VersionEdit[],
-		mode: { kind: 'own' } | {
-			kind: 'reference';
-			exact: boolean;
-		},
-		logger?: Logger,
-	): Promise<boolean> {
-		let changed = false;
-		for (const [path, fileEdits] of Map.groupBy(edits, edit => edit.source.filePath)) {
-			await this.runLocked(path, async () => {
-				const raw = await this.editor.read(path, decodeXml);
-				let content = raw;
-				const observed = new Map<PackageVersionSource, string>();
-				for (const {
-					source,
-					value,
-				} of fileEdits) {
-					if (source.type === PackageVersionSourceType.Property) {
-						const updated = updateMsbuildProperty(
-							content,
-							source.name,
-							value,
-						);
-						if (updated !== content) logger?.info(`Updating '${path}' MSBuild property '${source.name}' to ${value}.`);
-						content = updated;
-						observed.set(source, value);
-					} else if (source.type === PackageVersionSourceType.Reference) {
-						const exact = mode.kind === 'own' || mode.exact;
-						const result = bumpMsbuildReferenceVersion(
-							content,
-							source.name,
-							value,
-							exact,
-							logger,
-							data.name,
-						);
-						content = result.updatedRaw;
-						if (mode.kind === 'own') {
-							if (!result.versions.has(value) && !result.versions.has(`[${value}]`))
-								throw new Error(`No writable version for '${source.name}' in '${path}'.`);
-							observed.set(source, value);
-						} else {
-							const expected = getUpdatedReferenceVersion(
-								source.value,
-								value,
-								exact,
-							);
-							if (result.versions.has(expected)) observed.set(source, expected);
-						}
-					}
-				}
-				if (content !== raw) {
-					await this.editor.write(path, content);
-					changed = true;
-				}
-				if (normalisePath(data.path) === path) data.rawContent = content;
-				// A sibling can commit the same shared edit first. Report it once per consumer.
-				for (const [source, value] of observed) {
-					if (source.value !== value) changed = true;
-					source.value = value;
-				}
-			});
-		}
-		return changed;
+	async bumpDependencyVersion(data: PackageData, dependency: string, version: string, exact: boolean, logger?: Logger) {
+		return this.update(
+			{
+				data,
+				dependency,
+				version,
+			},
+			exact,
+			logger,
+		);
 	}
 
-	private runLocked<T>(filePath: string, action: () => Promise<T>): Promise<T> {
-		return this.fileMutexes.run(normalisePath(resolve(filePath)), action);
+	private async readInputs(host: MsbuildHost, edits: Operation[]) {
+		const encodings = new Map(edits.flatMap(edit => [...edit.inputs]));
+		const read = (path: string) => {
+			const encoding = assertDefined(encodings.get(path));
+			return this.editor.read(path, bytes => (encoding === 'utf-8' ? utf8.decode(bytes) : host.decode(encoding, bytes)));
+		};
+		const files = Object.create(null) as Record<string, string>;
+		for (const path of encodings.keys()) files[path] = await read(path);
+		for (const file of await this.editor.changes()) files[resolve(file.path)] = file.content;
+		const verify = async (paths: Iterable<string> = encodings.keys()) => {
+			if (this.editor.mode === PackageFileMode.Preview) return;
+			for (const path of paths) {
+				if (await read(path) !== files[path])
+					throw new Error(`File '${path}' changed during the bump. Rescan the workspace.`);
+			}
+		};
+		return {
+			files,
+			encodings,
+			verify,
+		};
+	}
+
+	private async writeStage(root: string, edits: Operation[], logger: Logger | undefined, onChanged: (data: PackageData) => void, request: EditRequest = { steps: edits.map(edit => edit.step) }) {
+		const host = await this.host(root);
+		const snapshot = await this.readInputs(host, edits);
+		const result = await host.evaluateEdits(request, snapshot);
+		await this.save(
+			edits,
+			result,
+			snapshot.verify,
+			logger,
+			onChanged,
+		);
+	}
+
+	private async save(edits: Operation[], result: EditResult, verify: (paths?: Iterable<string>) => Promise<void>, logger: Logger | undefined, onChanged: (data: PackageData) => void) {
+		await verify();
+		const manifests = new Map(edits.map(edit => [normalisePath(edit.step.path), edit.data]));
+		const saved = new Set<string>();
+		for (const [index, edit] of edits.entries()) {
+			const outcome = assertDefined(result.steps[index]);
+			for (const path of outcome.changedPaths) {
+				if (saved.has(path)) continue;
+				await verify([path]);
+				const {
+					content,
+					bytes,
+				} = assertDefined(result.files[path]);
+				await this.editor.write(
+					path,
+					content,
+					bytes ? Buffer.from(bytes, 'base64') : undefined,
+				);
+				saved.add(path);
+				const manifest = manifests.get(normalisePath(path));
+				if (manifest) manifest.rawContent = content;
+			}
+			let changed = false;
+			const updateSource = (source: Source) => {
+				const { value } = assertDefined(edit.step.edits[source.key]);
+				if (source.value === value) return;
+				changed = true;
+				if (outcome.changedPaths.includes(source.path))
+					logger?.info(`Updating '${edit.data.name}' declaration '${source.name}' in '${source.path}' from '${source.value}' to '${value}'.`);
+				source.value = value;
+			};
+			for (const source of edit.sources) {
+				updateSource(source);
+				if (source.expression) {
+					updateSource(source.expression);
+					source.wrapped = source.expression.value.startsWith('[');
+				}
+				if (source.range && edit.exact) source.range = 'pin';
+			}
+			if (edit.step.dependency === undefined) {
+				edit.data.version = edit.step.version;
+				if (outcome.versionForBump) edit.data.versionForBump = outcome.versionForBump;
+				else delete edit.data.versionForBump;
+				changed = true;
+			}
+			if (changed || outcome.changedPaths.length) onChanged(edit.data);
+		}
+	}
+
+	private async update(write: PackageVersionWrite, exact: boolean, logger?: Logger) {
+		const info = await this.metadataFor(write.data);
+		return this.edits.run(info.root, async () => {
+			const edit = planWrite(
+				write,
+				info,
+				exact,
+			);
+			let changed = false;
+			await this.writeStage(
+				info.root,
+				[edit],
+				logger,
+				() => { changed = true; },
+			);
+			return changed;
+		});
 	}
 }

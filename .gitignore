@@ -4,6 +4,8 @@ node_modules
 # output
 out
 dist
+/packages/adapter-msbuild/src/lib/host/bin/
+/packages/adapter-msbuild/src/lib/host/obj/
 *.tgz
 **/*ppal*
 

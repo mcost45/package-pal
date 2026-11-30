@@ -17,3 +17,5 @@ Preview a version bump or build. Add `--json` for structured output.
 bun run packages/cli/src/index.ts bump @package-pal/util major --dry-run
 bun run packages/cli/src/index.ts for-each --dry-run "bun run build"
 ```
+
+Run the full test suite with `bun run test`.

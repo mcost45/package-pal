@@ -30,7 +30,7 @@ export class PackageFileEditor {
 		if (this.mode === PackageFileMode.Preview) this.files = new Map();
 	}
 
-	read(path: string, decode?: (bytes: Uint8Array) => string): Promise<string> {
+	read(path: string, decode?: (bytes: Uint8Array) => string | Promise<string>): Promise<string> {
 		if (!this.files) return decode
 			? Bun.file(path).bytes()
 					.then(decode)
@@ -41,7 +41,7 @@ export class PackageFileEditor {
 			key,
 			async () => {
 				const bytes = await Bun.file(path).bytes();
-				const value = decode ? decode(bytes) : await new Blob([bytes]).text();
+				const value = await (decode ? decode(bytes) : new Blob([bytes]).text());
 				this.inputs.set(key, bytes);
 				return {
 					path: key,
@@ -53,13 +53,8 @@ export class PackageFileEditor {
 		return file.then(value => value.content);
 	}
 
-	/** Keep native byte parsing on normal runs; staged previews expose text. */
-	readForParsing(path: string, decode: (bytes: Uint8Array) => string): Promise<string | Uint8Array> {
-		return this.files ? this.read(path, decode) : Bun.file(path).bytes();
-	}
-
-	write(path: string, content: string): Promise<number | undefined> {
-		return this.files ? this.stage(path, content) : Bun.write(path, content);
+	write(path: string, content: string, encoded?: Uint8Array): Promise<number | undefined> {
+		return this.files ? this.stage(path, content) : Bun.write(path, encoded ?? content);
 	}
 
 	private async stage(path: string, content: string): Promise<undefined> {

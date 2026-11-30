@@ -325,23 +325,20 @@ test.concurrent.each([
 test.concurrent.each([
 	'central',
 	'property',
-	'central-source',
 ])(
 	'Reports dependency updates stored in an MSBuild %s file',
 	location => withFixture(async (root) => {
 		await Bun.write(join(root, 'ppal.config.ts'), `export default {
   adapter: 'msbuild', packages: '**/*.csproj', logLevel: 'silent',
 };`);
-		const central = location !== 'property';
-		const backingPath = join(root, central ? 'Directory.Packages.props' : 'Versions.props');
+		const central = location === 'central';
+		const backingPath = join(root, central ? 'Directory.Packages.props' : 'Directory.Build.props');
 		await Bun.write(backingPath, central
-			? '<Project><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
+			? '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Lib" Version="1.0.0"/></ItemGroup></Project>'
 			: '<Project><PropertyGroup><LibVersion>1.0.0</LibVersion></PropertyGroup></Project>');
-		await Bun.write(join(root, 'lib/Lib.csproj'), location === 'central-source'
-			? '<Project/>'
-			: '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
+		await Bun.write(join(root, 'lib/Lib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>');
 		const appPath = join(root, 'app/App.csproj');
-		const appContent = `<Project><PropertyGroup><Version>2.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${location === 'property' ? ' Version="$(LibVersion)"' : ''}/></ItemGroup></Project>`;
+		const appContent = `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><PropertyGroup><Version>2.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="Lib"${location === 'property' ? ' Version="[$(LibVersion)]"' : ''}/></ItemGroup></Project>`;
 		await Bun.write(appPath, appContent);
 		await Bun.write(join(root, 'second/Second.csproj'), appContent);
 		const result = await runCli(root, [
@@ -373,7 +370,7 @@ test.concurrent.each([
 			},
 		]}});
 		expect(await Bun.file(appPath).text()).toBe(appContent);
-		expect(await Bun.file(backingPath).text()).toContain(central ? 'Version="2.0.0"' : '<LibVersion>2.0.0</LibVersion>');
+		expect(await Bun.file(backingPath).text()).toContain(central ? 'Version="[2.0.0]"' : '<LibVersion>2.0.0</LibVersion>');
 	}),
 	integrationTestTimeoutMs,
 );

@@ -1,197 +1,129 @@
-import { join } from 'path';
-import { XML } from 'bun';
+import { join } from 'node:path';
 import {
-	afterEach,
-	beforeEach,
 	expect,
 	test,
 } from 'bun:test';
 import {
-	createWorkspace,
-	removeWorkspace,
+	withProject,
+	sdkTestTimeoutMs,
 	scanProject,
 } from './fixtures.ts';
-import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
 
-let root: string;
-let adapter: MsbuildAdapter;
-beforeEach(() => {
-	root = createWorkspace();
-	adapter = new MsbuildAdapter();
-});
-afterEach(() => {
-	removeWorkspace(root);
-});
-
-test.each([
-	undefined,
-	true,
-	false,
-])('Updates the owning manifest when central version management is %s', async (enabled) => {
-	const cpmPath = join(root, 'Directory.Packages.props');
-	const projectPath = join(root, 'src/Library/Library.csproj');
-	const property
-		= enabled === undefined
-			? ''
-			: '<PropertyGroup><ManagePackageVersionsCentrally>'
-				+ String(enabled)
-				+ '</ManagePackageVersionsCentrally></PropertyGroup>';
-	const central
-		= '<Project>'
-			+ property
-			+ '<ItemGroup><PackageVersion Include="Dep" Version="1.0.0"/></ItemGroup></Project>';
-	const project
-		= '<Project><ItemGroup><PackageReference Include="Dep" Version="1.0.0"/></ItemGroup></Project>';
-	await Bun.write(cpmPath, central);
-	await Bun.write(projectPath, project);
-	const pkg = await scanProject(
-		adapter,
-		root,
-		'src/Library/Library.csproj',
-	);
-	expect(await adapter.bumpDependencyVersion(
-		pkg,
-		'Dep',
-		'2.0.0',
-		true,
-	)).toBe(true);
-	// These files are consumed by MSBuild; their location and schema are independent output contracts.
-	if (enabled === false) {
-		expect(await Bun.file(cpmPath).text()).toBe(central);
-		expect(XML.parse(await Bun.file(projectPath).text())).toMatchObject({Project: {ItemGroup: {PackageReference: {
-			'@Include': 'Dep',
-			'@Version': '2.0.0',
-		}}}});
-	} else {
-		expect(await Bun.file(projectPath).text()).toBe(project);
-		expect(XML.parse(await Bun.file(cpmPath).text())).toMatchObject({Project: {ItemGroup: {PackageVersion: {
-			'@Include': 'Dep',
-			'@Version': '2.0.0',
-		}}}});
-	}
-});
-
-test('Updates a project reference that is absent from central management', async () => {
-	const central
-		= '<Project><ItemGroup><PackageVersion Include="Other" Version="1.0.0"/></ItemGroup></Project>';
-	await Bun.write(join(root, 'Directory.Packages.props'), central);
-	await Bun.write(join(root, 'Library.csproj'), '<Project><ItemGroup><PackageReference Include="Dep" Version="5.0.0"/></ItemGroup></Project>');
+test.concurrent.each(['PackageVersion', 'GlobalPackageReference'])('Updates each active %s declaration while preserving project and package identities', declaration => withProject(async (root, adapter) => {
+	const central = join(root, 'Directory.Packages.props');
+	await Bun.write(central, `<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+	<ItemGroup><PackageVersion Include="Library" Version="8.0.0"/>
+	<${declaration} Include="Dep" Version="[1.0.0]" Condition="'$(TargetFramework)' == 'net8.0'"/>
+	<${declaration} Include="Dep" Version="2.0.0" Condition="'$(TargetFramework)' == 'net9.0'"/></ItemGroup></Project>`);
+	const reference = declaration === 'PackageVersion' ? '<ItemGroup><PackageReference Include="Dep"/></ItemGroup>' : '';
+	const raw = `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net8.0;net9.0</TargetFrameworks></PropertyGroup>${reference}</Project>`;
+	await Bun.write(join(root, 'Library.csproj'), raw);
 	const pkg = await scanProject(adapter, root);
-	expect(await adapter.bumpDependencyVersion(
+	expect(pkg.version).toBe('1.0.0');
+	await adapter.bumpDependencyVersion(
 		pkg,
-		'Dep',
-		'6.0.0',
-		true,
-	)).toBe(true);
-	expect(await Bun.file(join(root, 'Directory.Packages.props')).text()).toBe(central);
-	expect(XML.parse(await Bun.file(pkg.path).text())).toMatchObject({Project: {ItemGroup: {PackageReference: {
-		'@Include': 'Dep',
-		'@Version': '6.0.0',
-	}}}});
-});
-
-test('Preserves all concurrent version edits to a project', async () => {
-	await Bun.write(join(root, 'Library.csproj'), '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup><ItemGroup><PackageReference Include="First" Version="1.0.0"/><PackageReference Include="Second" Version="1.0.0"/></ItemGroup></Project>');
-	const pkg = await scanProject(adapter, root);
-	await Promise.all([
-		adapter.bumpOwnVersion(pkg, '2.0.0'),
-		adapter.bumpDependencyVersion(
-			pkg,
-			'First',
-			'3.0.0',
-			true,
-		),
-		adapter.bumpDependencyVersion(
-			pkg,
-			'Second',
-			'4.0.0',
-			true,
-		),
-	]);
-	expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('2.0.0');
-	expect(XML.parse(await Bun.file(pkg.path).text())).toMatchObject({Project: {
-		PropertyGroup: { Version: '2.0.0' },
-		ItemGroup: {PackageReference: [{
-			'@Include': 'First',
-			'@Version': '3.0.0',
-		}, {
-			'@Include': 'Second',
-			'@Version': '4.0.0',
-		}]},
-	}});
-});
-
-test('Preserves concurrent edits to a central version file', async () => {
-	await Bun.write(join(root, 'Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="First" Version="1.0.0"/><PackageVersion Include="Second" Version="1.0.0"/></ItemGroup></Project>');
-	await Bun.write(join(root, 'Library.csproj'), '<Project><ItemGroup><PackageReference Include="First"/><PackageReference Include="Second"/></ItemGroup></Project>');
-	const pkg = await scanProject(adapter, root);
-	await Promise.all([adapter.bumpDependencyVersion(
-		pkg,
-		'First',
-		'2.0.0',
-		true,
-	), adapter.bumpDependencyVersion(
-		pkg,
-		'Second',
+		'dep',
 		'3.0.0',
-		true,
-	)]);
-	expect(XML.parse(await Bun.file(join(root, 'Directory.Packages.props')).text())).toMatchObject({Project: {ItemGroup: {PackageVersion: [{
-		'@Include': 'First',
-		'@Version': '2.0.0',
-	}, {
-		'@Include': 'Second',
-		'@Version': '3.0.0',
-	}]}}});
-});
+		false,
+	);
+	for (const [framework, version] of [['net8.0', '[3.0.0]'], ['net9.0', '3.0.0']] as const) {
+		const result = await Bun.$`dotnet msbuild ${pkg.path} -p:TargetFramework=${framework} -getItem:PackageVersion -nologo`.quiet().json() as {
+			Items: { PackageVersion: {
+				Identity: string;
+				Version: string;
+			}[]; };
+		};
+		const versions = Object.fromEntries(result.Items.PackageVersion.map(item => [item.Identity, item.Version]));
+		expect(versions).toMatchObject({
+			Dep: version,
+			Library: '8.0.0',
+		});
+	}
+	expect(await Bun.file(pkg.path).text()).toBe(raw);
+}), sdkTestTimeoutMs);
 
-test('Allows a successful edit after a previous edit of the same project failed', async () => {
-	const path = join(root, 'Library.csproj');
-	await Bun.write(path, '<Project/>');
+test.concurrent.each([
+	{
+		centralManagement: true,
+		reference: 'VersionOverride="2.0.0"',
+	},
+	{
+		centralManagement: false,
+		reference: 'Version="1.0.0" VersionOverride="2.0.0"',
+	},
+	{
+		centralManagement: false,
+		reference: '',
+	},
+])('Pins the dependency selected by NuGet (central=$centralManagement, reference=$reference)', ({
+	centralManagement,
+	reference,
+}) => withProject(async (root, adapter) => {
+	const central = `<Project><PropertyGroup><ManagePackageVersionsCentrally>${String(centralManagement)}</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Dep" Version="1.0.0"/></ItemGroup></Project>`;
+	await Bun.write(join(root, 'Directory.Packages.props'), central);
+	await Bun.write(join(root, 'Library.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Dep" ${reference}/></ItemGroup></Project>`);
 	const pkg = await scanProject(adapter, root);
-	await Bun.write(path, '<NotAProject/>');
-	expect(adapter.bumpOwnVersion(pkg, '2.0.0')).rejects.toThrow(SyntaxError);
-	await Bun.write(path, '<Project/>');
-	await adapter.bumpOwnVersion(pkg, '2.0.0');
-	expect((await scanProject(new MsbuildAdapter(), root)).version).toBe('2.0.0');
-});
+	await adapter.bumpDependencyVersion(
+		pkg,
+		'Dep',
+		'2.1.0',
+		true,
+	);
+	const config = join(root, 'NuGet.Config');
+	const output = join(root, 'graph.json');
+	await Bun.write(config, '<configuration><packageSources><clear/></packageSources></configuration>');
+	await Bun.$`dotnet msbuild ${pkg.path} -nologo -t:GenerateRestoreGraphFile -p:RestoreConfigFile=${config} -p:RestoreGraphOutputPath=${output}`.cwd(root).quiet();
+	const graph = await Bun.file(output).json() as { projects: Record<string, { frameworks: { 'net8.0': { dependencies: { Dep: {
+		version?: string;
+		versionOverride?: string;
+	}; }; }; }; }>; };
+	const dep = Object.values(graph.projects)[0]?.frameworks['net8.0'].dependencies.Dep;
+	expect(centralManagement ? dep?.versionOverride : dep?.version).toBe('[2.1.0, 2.1.0]');
+	if (reference.startsWith('Version=')) expect(await Bun.file(pkg.path).text()).toMatch(/Version="1\.0\.0"|VersionOverride="2\.0\.0"/);
+	expect(await Bun.file(join(root, 'Directory.Packages.props')).text()).toBe(central);
+}), sdkTestTimeoutMs);
 
-test('Repeating a reference edit reports the persisted version as unchanged', async () => {
-	await Bun.write(join(root, 'Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="Lib" Version="[1.0.0]"/></ItemGroup></Project>');
-	await Bun.write(join(root, 'Library.csproj'), '<Project><ItemGroup><PackageReference Include="Lib"/></ItemGroup></Project>');
+test.concurrent.each([
+	{
+		range: '[1.0,2.0)',
+		pinned: 'Version="[1.2.0]"',
+	},
+	{
+		range: '[$(Bounds)]',
+		pinned: '<Bounds>1.2.0</Bounds>',
+	},
+	{
+		range: '[$(Lower),2.0)',
+		pinned: null,
+	},
+])('Preserves the evaluated inline interval $range when central management is disabled', ({
+	range,
+	pinned,
+}) => withProject(async (root, adapter) => {
+	const central = '<Project><ItemGroup><PackageVersion Include="Dep" Version="9.0.0"/></ItemGroup></Project>';
+	await Bun.write(join(root, 'Directory.Packages.props'), central);
+	const original = `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Bounds>1.0,2.0</Bounds><Lower>1.0</Lower></PropertyGroup><ItemGroup><PackageReference Include="Dep" Version="${range}"/></ItemGroup></Project>`;
+	await Bun.write(join(root, 'Library.csproj'), original);
 	const pkg = await scanProject(adapter, root);
 	expect(await adapter.bumpDependencyVersion(
 		pkg,
-		'Lib',
-		'2.0.0',
-		true,
-	)).toBe(true);
-	expect(await adapter.bumpDependencyVersion(
-		pkg,
-		'Lib',
-		'2.0.0',
-		true,
+		'Dep',
+		'1.2.0',
+		false,
 	)).toBe(false);
-	expect(await Bun.file(join(root, 'Directory.Packages.props')).text()).toContain('Version="[2.0.0]"');
-});
-
-test('Discovers versions for multiple centrally managed projects', async () => {
-	await Bun.write(join(root, 'Directory.Packages.props'), '<Project><ItemGroup><PackageVersion Include="First" Version="1.2.3"/><PackageVersion Include="Second" Version="4.5.6"/></ItemGroup></Project>');
-	await Bun.write(join(root, 'First.csproj'), '<Project/>');
-	await Bun.write(join(root, 'Second.csproj'), '<Project/>');
-	const packages = await Array.fromAsync(adapter.scanPackages(
-		['*.csproj'],
-		undefined,
-		root,
-	));
-	expect(packages.map(pkg => ({
-		name: pkg.name,
-		version: pkg.version,
-	}))).toEqual([{
-		name: 'First',
-		version: '1.2.3',
-	}, {
-		name: 'Second',
-		version: '4.5.6',
-	}]);
-});
+	expect(await Bun.file(pkg.path).text()).toBe(original);
+	const pin = adapter.bumpDependencyVersion(
+		pkg,
+		'Dep',
+		'1.2.0',
+		true,
+	);
+	if (pinned === null) {
+		expect(await pin.catch((error: unknown) => String(error))).toContain('no single writable workspace declaration');
+		expect(await Bun.file(pkg.path).text()).toBe(original);
+	} else {
+		expect(await pin).toBe(true);
+		expect(await Bun.file(pkg.path).text()).toContain(pinned);
+	}
+	expect(await Bun.file(join(root, 'Directory.Packages.props')).text()).toBe(central);
+}), sdkTestTimeoutMs);

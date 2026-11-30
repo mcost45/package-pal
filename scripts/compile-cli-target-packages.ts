@@ -23,6 +23,7 @@ const name = assertDefined(Object.keys(cliPackageJson.bin)[0]);
 const license = cliPackageJson.license;
 const bunVersion = Bun.version;
 
+await $`${process.execPath} run build:msbuild-host`;
 await Promise.all(binaryTargets.map(async ({
 	bunTarget,
 	folder,

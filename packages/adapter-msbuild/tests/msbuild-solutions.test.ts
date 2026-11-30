@@ -1,5 +1,12 @@
 import { mkdirSync } from 'fs';
-import { join } from 'path';
+import {
+	join,
+	resolve,
+} from 'path';
+import {
+	$,
+	semver,
+} from 'bun';
 import {
 	describe,
 	test,
@@ -9,16 +16,19 @@ import {
 } from 'bun:test';
 import {
 	createWorkspace,
+	sdkTestTimeoutMs,
 	removeWorkspace,
 } from './fixtures.ts';
 import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
+
+const sdkVersion = (await $`dotnet --version`.cwd(import.meta.dirname).quiet()
+	.text()).trim();
 
 describe('Solution package discovery', () => {
 	let tempDir: string;
 
 	beforeEach(async () => {
 		tempDir = createWorkspace();
-		mkdirSync(tempDir, { recursive: true });
 		mkdirSync(join(tempDir, 'src/MyLib'), { recursive: true });
 		mkdirSync(join(tempDir, 'src/OtherLib'), { recursive: true });
 
@@ -26,8 +36,23 @@ describe('Solution package discovery', () => {
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MyLib", "src\\MyLib\\MyLib.csproj", "{B30AF747-C6A7-463F-A491-03EF1A031F1C}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "OtherLib", "src\\OtherLib\\OtherLib.csproj", "{C40AF747-C6A7-463F-A491-03EF1A031F1D}"
+EndProject
 Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B30AF747-C6A7-463F-A491-03EF1A031F1C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B30AF747-C6A7-463F-A491-03EF1A031F1C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B30AF747-C6A7-463F-A491-03EF1A031F1C}.Release|Any CPU.ActiveCfg = Packaging|x64
+		{B30AF747-C6A7-463F-A491-03EF1A031F1C}.Release|Any CPU.Build.0 = Packaging|x64
+		{C40AF747-C6A7-463F-A491-03EF1A031F1D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C40AF747-C6A7-463F-A491-03EF1A031F1D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C40AF747-C6A7-463F-A491-03EF1A031F1D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+	EndGlobalSection
 EndGlobal
 		`;
 
@@ -44,8 +69,9 @@ EndGlobal
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>MyLibPackage</PackageId>
-    <Version>1.2.3</Version>
   </PropertyGroup>
+  <Import Condition="'$(BuildingSolutionFile)' == 'true'" Project="$(SolutionDir)$(SolutionName).props"/>
+  <ItemGroup><ProjectReference Include="../OtherLib/${process.platform === 'win32' ? 'otherlib.csproj' : 'OtherLib.csproj'}"/></ItemGroup>
 </Project>
 		`;
 
@@ -59,6 +85,7 @@ EndGlobal
 
 		await Bun.write(join(tempDir, 'MySolution.sln'), slnContent);
 		await Bun.write(join(tempDir, 'MySolution.slnx'), slnxContent);
+		await Bun.write(join(tempDir, 'MySolution.props'), `<Project><PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Packaging|x64'"><Version>1.2.3</Version></PropertyGroup></Project>`);
 		await Bun.write(join(tempDir, 'src/MyLib/MyLib.csproj'), myLibContent);
 		await Bun.write(join(tempDir, 'src/OtherLib/OtherLib.csproj'), otherLibContent);
 	});
@@ -67,40 +94,24 @@ EndGlobal
 		removeWorkspace(tempDir);
 	});
 
-	test('Discovers projects through relative solution paths and resolves them', async () => {
-		const slnPaths = ['MySolution.sln'];
-		const resolvedPaths = (
-			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				slnPaths,
+	for (const extension of ['sln', 'slnx']) {
+		test.skipIf(extension === 'slnx' && semver.order(sdkVersion, '9.0.200') < 0)(`Resolves relative project paths in a .${extension} solution`, async () => {
+			const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				[`MySolution.${extension}`],
 				undefined,
 				tempDir,
-			))
-		).map(pkg => pkg.path);
+			));
+			expect(packages.map(pkg => resolve(pkg.path)).sort()).toEqual([
+				join(tempDir, 'src/MyLib/MyLib.csproj'),
+				join(tempDir, 'src/OtherLib/OtherLib.csproj'),
+			]);
+		}, sdkTestTimeoutMs);
+	}
 
-		expect(resolvedPaths).toHaveLength(2);
-		const sortedPaths = resolvedPaths.map((p: string) => p.replace(/\\/g, '/')).sort();
-		expect(sortedPaths[0]).toBe(join(tempDir, 'src/MyLib/MyLib.csproj').replaceAll('\\', '/'));
-		expect(sortedPaths[1]).toBe(join(tempDir, 'src/OtherLib/OtherLib.csproj').replaceAll('\\', '/'));
-	});
-
-	test('Discovers projects through relative solution paths from .slnx files', async () => {
-		const slnxPaths = ['MySolution.slnx'];
-		const resolvedPaths = (
-			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				slnxPaths,
-				undefined,
-				tempDir,
-			))
-		).map(pkg => pkg.path);
-
-		expect(resolvedPaths).toHaveLength(2);
-		const sortedPaths = resolvedPaths.map((p: string) => p.replace(/\\/g, '/')).sort();
-		expect(sortedPaths[0]).toBe(join(tempDir, 'src/MyLib/MyLib.csproj').replaceAll('\\', '/'));
-		expect(sortedPaths[1]).toBe(join(tempDir, 'src/OtherLib/OtherLib.csproj').replaceAll('\\', '/'));
-	});
-
-	test('Discovers package names and versions through a solution', async () => {
-		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+	test('Reads and bumps the version supplied by the mapped solution configuration', async () => {
+		await Bun.write(join(tempDir, 'Directory.Build.rsp'), '-p:Configuration=Staging');
+		const adapter = new MsbuildAdapter();
+		const packages = await Array.fromAsync(adapter.scanPackages(
 			['MySolution.sln'],
 			undefined,
 			tempDir,
@@ -115,9 +126,103 @@ EndGlobal
 			name: 'OtherLibAssembly',
 			version: '1.0.0',
 		}]);
-	});
+		expect(packages[0]?.localDependencies).toContain('OtherLibAssembly');
+		const [pkg] = packages;
+		if (!pkg) throw new Error('Expected MyLibPackage');
+		await adapter.bumpOwnVersion(pkg, '1.3.0');
+		expect(await Bun.file(join(tempDir, 'MySolution.props')).text()).toContain('<Version>1.3.0</Version>');
+	}, sdkTestTimeoutMs);
 
-	test('Resolves names of referenced projects outside the selected scan', async () => {
+	test('Reports the invalid solution configuration selected by a response file', async () => {
+		await Bun.write(join(tempDir, 'Directory.Build.props'), '<Project><PropertyGroup><PackRelease>false</PackRelease></PropertyGroup></Project>');
+		await Bun.write(join(tempDir, 'Directory.Build.rsp'), '-p:Configuration=Staging');
+		const result = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+			['MySolution.sln'],
+			undefined,
+			tempDir,
+		)).catch((error: unknown) => String(error));
+		expect(result).toContain('Staging|Any CPU');
+	}, sdkTestTimeoutMs);
+
+	test('A solution selects its enabled projects and a separate project input can include an excluded project', async () => {
+		await Bun.write(join(tempDir, 'Directory.Build.props'), '<Project><PropertyGroup><PackRelease>false</PackRelease></PropertyGroup></Project>');
+		await Bun.write(join(tempDir, 'Directory.Build.rsp'), '-p:Configuration=Debug');
+		const scan = async (patterns: string[]) => (await Array.fromAsync(new MsbuildAdapter().scanPackages(
+			patterns,
+			undefined,
+			tempDir,
+		))).map(pkg => pkg.name).sort();
+		expect(await scan(['MySolution.sln'])).toEqual(['MyLibPackage']);
+		expect(await scan(['MySolution.sln', 'src/OtherLib/OtherLib.csproj'])).toEqual(['MyLibPackage', 'OtherLibAssembly']);
+	}, sdkTestTimeoutMs);
+
+	test.each([false, true])('Rejects a bump that enables an additional solution project (initially empty=%s)', async (empty) => {
+		const props = join(tempDir, 'Directory.Build.props');
+		const original = `<Project><PropertyGroup><LibVersion>1.0.0</LibVersion><PackRelease>false</PackRelease>
+			<PackRelease Condition="'$(LibVersion)' != '1.0.0'">true</PackRelease></PropertyGroup></Project>`;
+		await Bun.write(props, original);
+		await Bun.write(join(tempDir, 'src/MyLib/MyLib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>$(LibVersion)</Version></PropertyGroup></Project>');
+		const adapter = new MsbuildAdapter();
+		const solution = join(tempDir, 'MySolution.sln');
+		if (empty) await Bun.write(solution, (await Bun.file(solution).text()).replace(/^.*\.Debug\|Any CPU\.Build\.0.*$/m, ''));
+		const packages = await Array.fromAsync(adapter.scanPackages(
+			['MySolution.sln', 'src/MyLib/MyLib.csproj'],
+			undefined,
+			tempDir,
+		));
+		expect(packages.map(pkg => pkg.name)).toEqual(['MyLib']);
+		const [pkg] = packages;
+		if (!pkg) throw new Error('Expected MyLib');
+		const error = await adapter.validateBumpPlan([{
+			...pkg,
+			type: 'patch',
+			isSourcePackage: true,
+			previousVersion: '1.0.0',
+			version: '1.0.1',
+		}], packages).catch((cause: unknown) => String(cause));
+		expect(error).toContain('MySolution.sln');
+		expect(error).toMatch(empty ? /(?:MyLib|OtherLib)\.csproj/ : /OtherLib\.csproj/);
+		expect(await Bun.file(props).text()).toBe(original);
+	}, sdkTestTimeoutMs);
+
+	test('Carries enabled solution-only prerequisites into the workspace graph', async () => {
+		const solution = join(tempDir, 'MySolution.sln');
+		const guid = '{C40AF747-C6A7-463F-A491-03EF1A031F1D}';
+		await Bun.write(solution, (await Bun.file(solution).text()).replace('EndProject', `ProjectSection(ProjectDependencies) = postProject
+			${guid} = ${guid}
+		EndProjectSection
+EndProject`));
+		await Bun.write(join(tempDir, 'src/MyLib/MyLib.csproj'), '<Project Sdk="Microsoft.NET.Sdk"/>');
+		await Bun.write(join(tempDir, 'Directory.Build.props'), '<Project><PropertyGroup><PackRelease>false</PackRelease></PropertyGroup></Project>');
+		const prerequisites = async (configuration: string) => {
+			await Bun.write(join(tempDir, 'Directory.Build.rsp'), '-p:Configuration=' + configuration);
+			const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
+				['MySolution.sln', 'src/OtherLib/OtherLib.csproj'],
+				undefined,
+				tempDir,
+			));
+			return packages.find(pkg => pkg.name === 'MyLib')?.localDependencies;
+		};
+		expect(await prerequisites('Release')).toEqual(['OtherLibAssembly']);
+		expect(await prerequisites('Debug')).toEqual([]);
+	}, sdkTestTimeoutMs);
+
+	test.each([
+		{
+			pattern: 'src/MyLib/MyLib.csproj',
+			dependency: 'Referenced.Package',
+			count: 1,
+		},
+		{
+			pattern: '**/*.csproj',
+			dependency: 'Development.Package',
+			count: 3,
+		},
+	])('Resolves a flavored project reference to $dependency when scanning $pattern', async ({
+		pattern,
+		dependency,
+		count,
+	}) => {
 		const consumerPath = join(tempDir, 'src/MyLib/MyLib.csproj');
 		const dependencyPath = join(tempDir, 'src/OtherLib/OtherLib.csproj');
 
@@ -128,7 +233,7 @@ EndGlobal
     <Version>1.2.3</Version>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../OtherLib/OtherLib.csproj" />
+    <ProjectReference Include="../OtherLib/OtherLib.csproj" AdditionalProperties="Flavor=Shipping" />
   </ItemGroup>
 </Project>
 		`);
@@ -136,141 +241,21 @@ EndGlobal
 		await Bun.write(dependencyPath, `
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <PackageId>Referenced.Package</PackageId>
+    <PackageId>Development.Package</PackageId>
+    <PackageId Condition="'$(Flavor)' == 'Shipping'">Referenced.Package</PackageId>
     <Version>4.5.6</Version>
   </PropertyGroup>
 </Project>
 		`);
 
+		await Bun.write(join(tempDir, 'Unrelated.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><PackageId>Referenced.Package</PackageId></PropertyGroup></Project>');
 		const packages = await Array.fromAsync(new MsbuildAdapter().scanPackages(
-			['src/MyLib/MyLib.csproj'],
+			[pattern],
 			undefined,
 			tempDir,
 		));
 
-		expect(packages).toHaveLength(1);
-		expect(packages[0]?.name).toBe('Consumer.Package');
-		expect(packages[0]?.localDependencies).toContain('Referenced.Package');
-	});
-});
-
-describe('Solution format support', () => {
-	let robustTempDir: string;
-
-	beforeEach(async () => {
-		robustTempDir = createWorkspace();
-		mkdirSync(robustTempDir, { recursive: true });
-		// Create mock project files of various types to test project type awareness and existence checks
-		const projectTypes = [
-			'csproj',
-			'fsproj',
-			'vbproj',
-			'vcxproj',
-			'sqlproj',
-			'shproj',
-			'customproj',
-			'myproj',
-			'backup-proj',
-			'proj-old',
-		];
-		for (const type of projectTypes) {
-			const projectDir = join(robustTempDir, `Project.${type}`);
-			mkdirSync(projectDir, { recursive: true });
-			await Bun.write(join(projectDir, `Project.${type}`), '<Project></Project>');
-		}
-	});
-
-	afterEach(() => {
-		removeWorkspace(robustTempDir);
-	});
-
-	test('parses robust .sln files with extreme line breaks, MSBuild variables, and strict extension checks', async () => {
-		const slnContent = `
-Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-Project("{F184B08F-C81C-45F6-A57F-5ABD9991F28F}") = 
-	"FSharpProj", 
-	"$(SolutionDir)\\Project.fsproj\\Project.fsproj", 
-	"{B30AF747-C6A7-463F-A491-03EF1A031F1C}"
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CppProj", "Project.vcxproj\\Project.vcxproj", "{C40AF747-C6A7-463F-A491-03EF1A031F1D}"
-Project("{EC28E719-7AE1-4320-B77E-2C118534BE92}") =
-"SqlProj",
-"Project.sqlproj\\Project.sqlproj",
-"{D40AF747-C6A7-463F-A491-03EF1A031F1E}"
-EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CustomProj", "Project.customproj\\Project.customproj", "{E40AF747-C6A7-463F-A491-03EF1A031F1F}"
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "InvalidProj1", "Project.myproj\\Project.myproj", "{E40AF747-C6A7-463F-A491-03EF1A031F2A}"
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "InvalidProj2", "Project.backup-proj\\Project.backup-proj", "{E40AF747-C6A7-463F-A491-03EF1A031F2B}"
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "InvalidProj3", "Project.proj-old\\Project.proj-old", "{E40AF747-C6A7-463F-A491-03EF1A031F2C}"
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "SolutionFolder", "SolutionFolder", "{5F7764A8-5EE7-4D9D-99F5-85A21CC13E0E}"
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NonExistentProj", "NonExistent\\NonExistent.csproj", "{F40AF747-C6A7-463F-A491-03EF1A031F1F}"
-		`;
-
-		const slnPath = join(robustTempDir, 'RobustSolution.sln');
-		await Bun.write(slnPath, slnContent);
-
-		const resolvedPaths = (
-			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				['RobustSolution.sln'],
-				undefined,
-				robustTempDir,
-			))
-		).map(pkg => pkg.path);
-
-		// Should resolve: fsproj (via $(SolutionDir)), vcxproj, sqlproj (with breaks)
-		// Should NOT resolve: CustomProj (.customproj is not a standard MSBuild extension)
-		// Should NOT resolve: InvalidProj1/2/3 (.myproj, .backup-proj, .proj-old are slightly too permissive extensions and must be filtered out)
-		// Should NOT resolve: SolutionFolder (no valid ext / not matching), NonExistentProj (does not exist)
-		expect(resolvedPaths).toHaveLength(3);
-		const sortedPaths = resolvedPaths.map((p: string) => p.replace(/\\/g, '/')).sort();
-		expect(sortedPaths[0]).toContain('Project.fsproj/Project.fsproj');
-		expect(sortedPaths[1]).toContain('Project.sqlproj/Project.sqlproj');
-		expect(sortedPaths[2]).toContain('Project.vcxproj/Project.vcxproj');
-	});
-
-	test('parses robust .slnx files with schema-independent walking, MSBuild variables, casing deduplication, and nesting', async () => {
-		// Prepare a duplicate file path with different casing or ./ relative redundancy to test deduplication
-		// On Windows, paths are case-insensitive, so resolving casing differences or symlinks is critical
-		const slnxContent = `
-<Solution>
-    <Folder Name="/MyFolder/">
-        <Project Path="Project.csproj\\..\\Project.csproj\\Project.csproj"/>
-        <ItemGroup>
-            <!-- Schema-independent: different tags like ClassicProject, custom path attributes like Update -->
-            <ClassicProject Update="$(SolutionDir)\\Project.vbproj\\Project.vbproj"/>
-            <ProjectReference Include="Project.shproj/Project.shproj"/>
-        </ItemGroup>
-    </Folder>
-    <!-- Duplicate paths checking canonical casing deduplication -->
-    <Project Path="./Project.csproj/Project.csproj" />
-    <Project Path="PROJECT.CSPROJ/Project.csproj" />
-    <Project Path="NonExistent/NonExistent.csproj" />
-</Solution>
-		`;
-
-		// Also write Project.csproj on disk so it exists
-		const csprojDir = join(robustTempDir, 'Project.csproj');
-		mkdirSync(csprojDir, { recursive: true });
-		await Bun.write(join(csprojDir, 'Project.csproj'), '<Project></Project>');
-
-		const slnxPath = join(robustTempDir, 'RobustSolution.slnx');
-		await Bun.write(slnxPath, slnxContent);
-
-		const resolvedPaths = (
-			await Array.fromAsync(new MsbuildAdapter().scanPackages(
-				['RobustSolution.slnx'],
-				undefined,
-				robustTempDir,
-			))
-		).map(pkg => pkg.path);
-
-		// Should resolve: csproj (deduplicated canonical path), vbproj (via Update attribute & $(SolutionDir)), shproj (via Include attribute)
-		// Should NOT resolve: NonExistent (does not exist)
-		expect(resolvedPaths).toHaveLength(3);
-		const sortedPaths = resolvedPaths.map((p: string) => p.replace(/\\/g, '/')).sort();
-		expect(sortedPaths[0]).toContain('Project.csproj/Project.csproj');
-		expect(sortedPaths[1]).toContain('Project.shproj/Project.shproj');
-		expect(sortedPaths[2]).toContain('Project.vbproj/Project.vbproj');
-	});
+		expect(packages).toHaveLength(count);
+		expect(packages.find(pkg => pkg.name === 'Consumer.Package')?.localDependencies).toEqual([dependency]);
+	}, sdkTestTimeoutMs);
 });

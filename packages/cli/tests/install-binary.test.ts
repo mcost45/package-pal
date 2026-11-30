@@ -7,6 +7,7 @@ import {
 	rmSync,
 	symlinkSync,
 } from 'fs';
+import { unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import {
 	join,
@@ -29,6 +30,55 @@ import {
 } from './process.ts';
 
 const node = Bun.which('node');
+
+test('A standalone CLI can bump with an empty or partially cleared cache and no compiler reference packs', () => withWorkspace(async (root) => {
+	const entry = resolve(import.meta.dirname, '../src/index.ts');
+	const executable = join(root, process.platform === 'win32' ? 'ppal.exe' : 'ppal');
+	const build = await runProcess([
+		process.execPath,
+		'build',
+		entry,
+		'--compile',
+		'--outfile',
+		executable,
+	], { cwd: root });
+	expect(build.code, build.stderr).toBe(0);
+
+	const project = join(root, 'Library.csproj');
+	await Bun.write(join(root, 'ppal.config.ts'), 'export default { adapter: "msbuild", packages: "*.csproj" };');
+	await Bun.write(project, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><Version>1.0.0</Version></PropertyGroup></Project>');
+	const cache = join(root, 'cache');
+	const bump = () => runProcess([
+		executable,
+		'bump',
+		'Library',
+		'patch',
+		'--json',
+	], {
+		cwd: root,
+		env: {
+			XDG_CACHE_HOME: cache,
+			NetCoreTargetingPackRoot: join(root, 'empty-packs'),
+		},
+	});
+	const first = await bump();
+	expect(first.code, first.stdout + first.stderr).toBe(0);
+	for await (const path of new Bun.Glob('**/*.dll').scan({
+		cwd: cache,
+		absolute: true,
+	})) await unlink(path);
+	const second = await bump();
+	expect(second.code, second.stdout + second.stderr).toBe(0);
+	const version = await runProcess([
+		'dotnet',
+		'msbuild',
+		project,
+		'-getProperty:PackageVersion',
+		'-nologo',
+	], { cwd: root });
+	expect(version.code, version.stderr).toBe(0);
+	expect(version.stdout.trim()).toBe('1.0.2');
+}), integrationTestTimeoutMs);
 
 test.each(['missing', 'unexpected'] as const)('Rejects %s binary packages before compiling a release', issue => withWorkspace(async (root) => {
 	const repo = resolve(import.meta.dirname, '../../..');

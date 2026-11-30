@@ -8,7 +8,10 @@ import {
 	sep,
 } from 'path';
 import { assertDefined } from '@package-pal/util';
-import type { MsbuildAdapter } from '@package-pal/adapter-msbuild';
+import { MsbuildAdapter } from '@package-pal/adapter-msbuild';
+
+// Includes SDK startup and project evaluation on a shared test runner.
+export const sdkTestTimeoutMs = 30000;
 
 export const createWorkspace = () => mkdtempSync(join(import.meta.dirname, 'temp-msbuild-'));
 
@@ -19,6 +22,15 @@ export const removeWorkspace = (root: string) => {
 		recursive: true,
 		force: true,
 	});
+};
+
+export const withProject = async (run: (root: string, adapter: MsbuildAdapter) => Promise<void>) => {
+	const root = createWorkspace();
+	try {
+		await run(root, new MsbuildAdapter());
+	} finally {
+		removeWorkspace(root);
+	}
 };
 
 export const scanProject = async (

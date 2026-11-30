@@ -139,6 +139,8 @@ if (!existsSync(tsconfigPath)) {
 	throw new Error(`Missing tsconfig.lib.json in ${packagePath}.`);
 }
 
+if (packageName === 'adapter-msbuild') await $`${process.execPath} run build:msbuild-host`;
+
 rmSync(rootDist, {
 	recursive: true,
 	force: true,

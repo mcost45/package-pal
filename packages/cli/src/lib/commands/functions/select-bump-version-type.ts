@@ -14,7 +14,7 @@ export const selectBumpVersionType = (pkg: PackageData, preId: string): Promise<
 		message: `Select bump type for ${pkg.name} (${version}${pkg.version === undefined ? ' by default' : ''})`,
 		options: Object.entries(BumpVersionType).map(([label, value]) => {
 			const nextVersion = getBumpedVersion(
-				version,
+				pkg.versionForBump ?? version,
 				value,
 				preId,
 			);

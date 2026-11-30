@@ -6,6 +6,8 @@ export interface PackageData {
 	path: string;
 	dir: string;
 	version?: string | undefined;
+	/** Three-component input for version increments when the ecosystem accepts other spellings. */
+	versionForBump?: string;
 	localDependencies?: string[];
 	dependencies?: Record<string, string> | undefined;
 	peerDependencies?: Record<string, string> | undefined;

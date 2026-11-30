@@ -1,0 +1,8 @@
+<Project>
+  <UsingTask TaskName="PackagePal.WorkspaceTask" AssemblyFile="$(MSBuildThisFileDirectory)Workspace.dll" />
+
+  <Target Name="Run">
+    <Error Condition="'$(MSBuildVersion)' &lt; '17.8'" Text="The MSBuild adapter requires a compatible .NET SDK (8.0 or later)." />
+    <WorkspaceTask />
+  </Target>
+</Project>

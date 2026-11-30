@@ -7,8 +7,9 @@
 		"prepare": "husky",
 		"lint": "eslint --fix && prettier --log-level warn --write \"**/*.{md,json,yml}\"",
 		"check": "bun --check",
-		"test": "bun test --parallel=8 --max-concurrency=4 --only-failures",
+		"test": "bun run build:msbuild-host && bun test --parallel=4 --max-concurrency=3 --only-failures",
 		"build": "bun run scripts/build-package.ts",
+		"build:msbuild-host": "dotnet build packages/adapter-msbuild/src/lib/host/Workspace.csproj -c Release --nologo",
 		"build:compile-cli": "bun scripts/compile-cli-target-packages.ts",
 		"build:all": "bun run build util && bun run build core && bun run build adapter-package-json && bun run build adapter-msbuild && bun run build cli && bun run build:compile-cli"
 	},
