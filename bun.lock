@@ -26,7 +26,7 @@
     },
     "packages/adapter-msbuild": {
       "name": "@package-pal/adapter-msbuild",
-      "version": "0.0.5",
+      "version": "0.0.6",
       "dependencies": {
         "@package-pal/core": "workspace:^",
         "@package-pal/util": "workspace:^",
@@ -37,7 +37,7 @@
     },
     "packages/adapter-package-json": {
       "name": "@package-pal/adapter-package-json",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "dependencies": {
         "@package-pal/core": "workspace:^",
         "@package-pal/util": "workspace:^",
@@ -48,7 +48,7 @@
     },
     "packages/cli": {
       "name": "@package-pal/cli",
-      "version": "0.0.52",
+      "version": "0.0.53",
       "bin": {
         "ppal": "bin/ppal",
         "dppal": "./src/index.ts",
@@ -69,18 +69,18 @@
         "typescript": "catalog:",
       },
       "optionalDependencies": {
-        "@package-pal/cli-darwin-arm64": "0.0.22",
-        "@package-pal/cli-darwin-x64": "0.0.22",
-        "@package-pal/cli-linux-arm64": "0.0.22",
-        "@package-pal/cli-linux-arm64-musl": "0.0.22",
-        "@package-pal/cli-linux-x64": "0.0.22",
-        "@package-pal/cli-linux-x64-musl": "0.0.22",
-        "@package-pal/cli-windows-x64": "0.0.22",
+        "@package-pal/cli-darwin-arm64": "0.0.23",
+        "@package-pal/cli-darwin-x64": "0.0.23",
+        "@package-pal/cli-linux-arm64": "0.0.23",
+        "@package-pal/cli-linux-arm64-musl": "0.0.23",
+        "@package-pal/cli-linux-x64": "0.0.23",
+        "@package-pal/cli-linux-x64-musl": "0.0.23",
+        "@package-pal/cli-windows-x64": "0.0.23",
       },
     },
     "packages/core": {
       "name": "@package-pal/core",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "dependencies": {
         "@package-pal/util": "workspace:^",
         "semver": "^7.8.6",
@@ -94,7 +94,7 @@
     },
     "packages/util": {
       "name": "@package-pal/util",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "devDependencies": {
         "typescript": "catalog:",
       },
@@ -168,20 +168,6 @@
     "@package-pal/adapter-package-json": ["@package-pal/adapter-package-json@workspace:packages/adapter-package-json"],
 
     "@package-pal/cli": ["@package-pal/cli@workspace:packages/cli"],
-
-    "@package-pal/cli-darwin-arm64": ["@package-pal/cli-darwin-arm64@0.0.22", "", { "os": "darwin", "cpu": "arm64" }, "sha512-Ob+loE2V/85QbsITL/nhguTKBlyAGTag/oQPOmENqd/A2FxqFcbY2IApW/WgcayE+FuBFePOIQyTr5J75m2dpQ=="],
-
-    "@package-pal/cli-darwin-x64": ["@package-pal/cli-darwin-x64@0.0.22", "", { "os": "darwin", "cpu": "x64" }, "sha512-g6NSQALu2Pjp2PQc5JbTWO+nXKEyHyYewIX/mkZ1crAK4wlVbsCN3W633KgjZAdUirPahbVazVaYIB4X8svrTA=="],
-
-    "@package-pal/cli-linux-arm64": ["@package-pal/cli-linux-arm64@0.0.22", "", { "os": "linux", "cpu": "arm64" }, "sha512-0jFh7amboNCnsU0ZLnkl34rIqWH6yx6cwaykvd7/5uPsO6zWRPoE5WnBW6Wgp3XrPTksaFuQDEZuss0sI4RYmw=="],
-
-    "@package-pal/cli-linux-arm64-musl": ["@package-pal/cli-linux-arm64-musl@0.0.22", "", { "os": "linux", "cpu": "arm64" }, "sha512-rUn2ik2co2moFxPsBq5ESEW/Tg1+7LkvIQOqG32p9GhU5FExFZ5WqYkqMpLdtmg2LdJ/+iuVlmS+2I8JP+PDfA=="],
-
-    "@package-pal/cli-linux-x64": ["@package-pal/cli-linux-x64@0.0.22", "", { "os": "linux", "cpu": "x64" }, "sha512-muykDXIuGl0J4vPnW6M5GJO89NTA6c/8E8VjGyV0KF7xD8B2KjVtJKSPqpCe/B2BTl/DIu8eBfHEQvhateN9Rg=="],
-
-    "@package-pal/cli-linux-x64-musl": ["@package-pal/cli-linux-x64-musl@0.0.22", "", { "os": "linux", "cpu": "x64" }, "sha512-4s8K4XtFAuYFBgi4W+IJQLV9tNqd4jgfOrwS3/2kQW8Od40ljgZxau/0dKqjRFBpHdqNJ5u+GBkMNckB4wK19w=="],
-
-    "@package-pal/cli-windows-x64": ["@package-pal/cli-windows-x64@0.0.22", "", { "os": "win32", "cpu": "x64" }, "sha512-ZjG58tlovzgU/EDqcRYIikPW96w94zaRodeD3vP8hLW2zYZ9tXg1m/YpNYXpR/cTwEI6JT+VBv44vh56L7PIYw=="],
 
     "@package-pal/core": ["@package-pal/core@workspace:packages/core"],
 

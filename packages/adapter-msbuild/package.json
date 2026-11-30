@@ -1,6 +1,6 @@
 {
 	"name": "@package-pal/adapter-msbuild",
-	"version": "0.0.5",
+	"version": "0.0.6",
 	"description": "MSBuild adapter for PackagePal.",
 	"private": true,
 	"keywords": [

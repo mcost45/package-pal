@@ -1,6 +1,6 @@
 {
 	"name": "@package-pal/adapter-package-json",
-	"version": "0.0.3",
+	"version": "0.0.4",
 	"description": "JS package.json adapter for PackagePal.",
 	"private": true,
 	"keywords": [

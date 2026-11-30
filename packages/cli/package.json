@@ -1,6 +1,6 @@
 {
 	"name": "@package-pal/cli",
-	"version": "0.0.52",
+	"version": "0.0.53",
 	"description": "CLI tool exposing core PackagePal functionality.",
 	"keywords": [
 		"package",
@@ -36,13 +36,13 @@
 		"diff": "^9.0.0"
 	},
 	"optionalDependencies": {
-		"@package-pal/cli-linux-x64": "0.0.22",
-		"@package-pal/cli-linux-x64-musl": "0.0.22",
-		"@package-pal/cli-linux-arm64": "0.0.22",
-		"@package-pal/cli-linux-arm64-musl": "0.0.22",
-		"@package-pal/cli-darwin-arm64": "0.0.22",
-		"@package-pal/cli-darwin-x64": "0.0.22",
-		"@package-pal/cli-windows-x64": "0.0.22"
+		"@package-pal/cli-linux-x64": "0.0.23",
+		"@package-pal/cli-linux-x64-musl": "0.0.23",
+		"@package-pal/cli-linux-arm64": "0.0.23",
+		"@package-pal/cli-linux-arm64-musl": "0.0.23",
+		"@package-pal/cli-darwin-arm64": "0.0.23",
+		"@package-pal/cli-darwin-x64": "0.0.23",
+		"@package-pal/cli-windows-x64": "0.0.23"
 	},
 	"scripts": {
 		"postinstall": "node ./src/lib/install/install-binary.js",
